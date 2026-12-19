@@ -1,0 +1,485 @@
+# Atölye Tasarım & Mimari Ana Rehberi
+**Kaynak:** Pentamus Atölyesi üretim kod tabanı  
+**Kapsam:** Akıl, zeka, sıralama, dizme, yerleştirme ve bulmaca oyunları için yeniden kullanılabilir tam tasarım, arayüz, ses, hareket, titreşim ve responsive mühendislik sistemi.
+
+> Bu rehberdeki **her hex kodu, font ağırlığı, Hz frekansı, Q değeri, ms süresi, easing eğrisi ve breakpoint formülü** doğrudan çalışan kod tabanından alınmıştır.
+
+---
+
+## 1. Tasarım Felsefesi (Değişmez 5 İlke)
+
+1. **Dokunsal Atölye Hissi (Sıfır Neon / Sıfır Ucuz Oyun Estetiği):** Ekran bir “mobil uygulama” değil, fiziksel bir zanaat masası gibi davranır: sıcak şasi, oyuk iç hazne, gömme yuva, damarlı/işlenmiş taşlar ve pirinç aksanlar.
+2. **Görsel + İşitsel + Dokunsal Bütünlük:** Her taş **3 ağırlık kademesinden** (`light`, `medium`, `dark`) birine atanır. Bu kademe hem kontrast/renk karakterini hem de sesin perdesini ve sönüm süresini belirler.
+3. **Renk Tek Başına Bilgi Taşımaz:** Çıkmaz (`amber`), çözüm (`emerald`), seçili durum ve uyarılar her zaman **simge + düz metin** ile desteklenir.
+4. **Sıfır Ölü Boşluk & Taşmasız Ekran:** Tahta, cihazın en/boy oranına göre en büyük sığacak ölçüde hesaplanır; masaüstü 3 sütun, yatay telefon/tablet L-kokpit, dikey telefon/tablet ise 4 katmanlı akış kullanır.
+5. **Sıfır Harici Ses Dosyası & Deterministik Üretim:** Sesler Web Audio API ile gerçek zamanlı sentezlenir; SVG doku/damar/kintsugi çatlakları sabit tohumlu (seeded) PRNG ile her cihazda birebir aynı çizilir.
+
+---
+
+## 2. Tipografi Sistemi (2+1 Kuralı)
+
+`index.html` Google Fonts bağlantısı:
+```html
+<link
+  href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+  rel="stylesheet"
+/>
+```
+
+`src/index.css` token ve yardımcı sınıfları:
+```css
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+.font-display { font-family: var(--font-display); }
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums; /* Sayaç ve sürelerde titreme yapmaz */
+}
+```
+
+| Rol | Font | Ağırlık | Kullanım Yeri |
+|---|---|---|---|
+| **Display (Karakter)** | `Bricolage Grotesque` | 500 / 600 / 700 | Oyun adı, başlıklar, bölüm/zafer başlığı |
+| **Gövde & UI** | `Plus Jakarta Sans` | 400 / 500 / 600 / 700 | Butonlar, açıklamalar, paneller, modallar |
+| **Rakam & Telemetri** | `JetBrains Mono` | 500 / 600 + `tabular-nums` | Süre (`00:15`), hamle, skor, `0 / 7`, par hedefi |
+
+### Mobil/PWA Temel CSS Disiplini
+```css
+html, body, #root {
+  height: 100%;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, [contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+.studio-safe-shell {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+```
+`<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />` ve `apple-mobile-web-app-status-bar-style="black-translucent"` birlikte kullanılır.
+
+---
+
+## 3. 11 Stüdyo Teması — Tam Hex Token Tablosu
+
+**Sıra:** `birch`, `walnut` (varsayılan), `olive`, `pomegranate`, `cedar`, `carrara`, `night`, `obsidian`, `velvet`, `sapphire`, `slate`.
+
+### A. 6 Açık Stüdyo Teması (`isDark: false`)
+
+| Token | `birch` (İskandinav Huş) | `walnut` (Ceviz ★ Varsayılan) | `olive` (Zeytin) | `pomegranate` (Nar) | `carrara` (Carrara) | `cedar` (Amber Sedir) |
+|---|---|---|---|---|---|---|
+| `studioBg` | `#FBF7EE` | `#EFEAE1` | `#EEF0E2` | `#F6ECE8` | `#F4F2EE` | `#F9EFE6` |
+| `studioTextPrimary` | `#1E1A14` | `#1C1917` | `#1D1D17` | `#221716` | `#1D1E20` | `#241812` |
+| `studioTextMuted` | `#736552` | `#6D645B` | `#5D614D` | `#735854` | `#686A70` | `#7B5A49` |
+| `panelBg` | `#FFFDF8` | `#FAF8F4` | `#FAF9F1` | `#FCF7F5` | `#FCFBF8` | `#FDF8F3` |
+| `panelSurface` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `panelWell` | `#F3EAD8` | `#F2EDE4` | `#EFF0E3` | `#F3E7E3` | `#EEEDE8` | `#F4E8DD` |
+| `panelBorder` | `rgba(66,48,22,0.11)` | `rgba(28,25,23,0.11)` | `rgba(42,46,26,0.12)` | `rgba(64,24,21,0.12)` | `rgba(29,30,32,0.11)` | `rgba(104,50,23,0.12)` |
+| `chassisFrom` | `#EBD6AE` | `#4A372B` | `#9C7040` | `#7B3630` | `#D8D4CC` | `#B86A3F` |
+| `chassisVia` | `#D7B989` | `#33241B` | `#77532C` | `#56221E` | `#C4BFB5` | `#924D29` |
+| `chassisTo` | `#B8945F` | `#211711` | `#54381C` | `#391411` | `#ADA79B` | `#6A3317` |
+| `chassisBorder` | `#F2E2C2` | `#664E3D` | `#B88A56` | `#974942` | `#E5E1D9` | `#D48354` |
+| `cavityBg` | `#6F5436` | `#17110D` | `#312011` | `#230C0B` | `#27292E` | `#2B150B` |
+| `cavityBorder` | `#523C24` | `#0E0906` | `#21150B` | `#160605` | `#17181B` | `#1A0B05` |
+| `socketBg` | `#886845` | `#231B15` | `#412C18` | `#321412` | `#32353B` | `#3D1E10` |
+| `socketHoverBg` | `#997751` | `#30241C` | `#50371F` | `#411B18` | `#3F434B` | `#4D2716` |
+| `socketBorder` | `#AA8860` | `#3B2D23` | `#604428` | `#4F231F` | `#4C5059` | `#5D311C` |
+| `inactiveSocketBg` | `#60482D` | `#140E0B` | `#281A0D` | `#1B0908` | `#1F2125` | `#221007` |
+| `inactiveSocketBorder` | `#795C3C` | `#241B15` | `#3B2816` | `#2E1311` | `#35383F` | `#371B0E` |
+| `sliderFrom/Via/To` | `#E8C27C` / `#B88438` / `#80571C` | `#E7C877` / `#B88D36` / `#84601B` | `#EBD18A` / `#B38B3C` / `#7D5E22` | `#F0D796` / `#C6A04C` / `#8F6F27` | `#EBD18A` / `#BA913E` / `#87651F` | `#F7CC8B` / `#CE8945` / `#945821` |
+| `rulerTextActive` | `#6F4712` | `#E9C66F` | `#F5DC93` | `#F2D68B` | `#7B5814` | `#FFD491` |
+| `rulerTextInside` | `#5B4326` | `#C2B19B` | `#E4CFA8` | `#DEC1B8` | `#4B4437` | `#F0CFAF` |
+| `rulerTextOutside` | `#998061` | `#6B5A4D` | `#998261` | `#8A5E58` | `#8A8377` | `#A57555` |
+| `grainStroke` | `rgba(110,74,32,0.085)` | `rgba(255,224,185,0.065)` | `rgba(38,22,8,0.17)` | `rgba(255,210,195,0.08)` | `rgba(60,62,68,0.06)` | `rgba(255,224,186,0.11)` |
+| `swatchHex / Accent` | `#E5CFA8` / `#C28A42` | `#3B2A1F` / `#D8B460` | `#8C6338` / `#8FA252` | `#7A312B` / `#C96E5B` | `#E5E2DC` / `#B68F40` | `#BD693E` / `#F3B469` |
+
+### B. 5 Koyu Stüdyo Teması (`isDark: true`)
+
+| Token | `night` (Gece) | `velvet` (Kadife) | `slate` (Arduvaz) | `obsidian` (Obsidyen & Kor) | `sapphire` (Safir Katedral) |
+|---|---|---|---|---|---|
+| `studioBg` | `#151210` | `#0D211B` | `#161B20` | `#09090D` | `#0E1526` |
+| `studioTextPrimary` | `#F4EFE6` | `#F3EFE4` | `#EEF1F4` | `#F5F1EE` | `#EEF2FA` |
+| `studioTextMuted` | `#AFA599` | `#A7BEB3` | `#99A4B0` | `#A89E9B` | `#9DB0CF` |
+| `panelBg` | `#211C18` | `#132B23` | `#1F262D` | `#131318` | `#152036` |
+| `panelSurface` | `#2A231E` | `#18372D` | `#273038` | `#1B1A20` | `#1C2B47` |
+| `panelWell` | `#181411` | `#0E201A` | `#171D23` | `#0D0D11` | `#10182B` |
+| `panelBorder` | `rgba(244,239,230,0.12)` | `rgba(232,194,102,0.16)` | `rgba(238,241,244,0.11)` | `rgba(255,112,64,0.18)` | `rgba(138,178,240,0.16)` |
+| `chassisFrom` | `#312A24` | `#204538` | `#343E49` | `#361A18` | `#223663` |
+| `chassisVia` | `#221C18` | `#153127` | `#262E37` | `#221010` | `#162547` |
+| `chassisTo` | `#15110E` | `#0D2019` | `#1A2027` | `#120808` | `#0D1730` |
+| `chassisBorder` | `#4E4137` | `#3B6D5B` | `#4E5B69` | `#6E2A1E` | `#43609B` |
+| `cavityBg` | `#0E0B09` | `#081510` | `#0F1317` | `#0A0506` | `#080E1E` |
+| `cavityBorder` | `#050302` | `#040B08` | `#07090B` | `#030101` | `#040710` |
+| `socketBg` | `#191410` | `#0F241C` | `#1A2128` | `#180B0C` | `#101B36` |
+| `socketHoverBg` | `#241D17` | `#173429` | `#232C36` | `#261314` | `#18274A` |
+| `socketBorder` | `#2D241D` | `#234B3C` | `#2E3945` | `#401D1A` | `#243866` |
+| `inactiveSocketBg` | `#0B0807` | `#07120E` | `#0C1014` | `#070304` | `#070C18` |
+| `inactiveSocketBorder` | `#1E1712` | `#153025` | `#1E252D` | `#241010` | `#152240` |
+| `sliderFrom/Via/To` | `#EAD085` / `#B8903A` / `#84621D` | `#F0D589` / `#C2973E` / `#8B671E` | `#EAB987` / `#B87A45` / `#844F24` | `#FF9E5E` / `#E64E1B` / `#8F2407` | `#F4DFA0` / `#C9A44C` / `#8C6D24` |
+| `rulerTextActive` | `#F3D27A` | `#F4D47E` | `#F0B67D` | `#FF8547` | `#F4DFA0` |
+| `rulerTextInside` | `#D4C3A8` | `#C4D7CC` | `#C4CCD4` | `#D4B6A9` | `#BDCCE8` |
+| `rulerTextOutside` | `#736556` | `#5C7C6F` | `#63707D` | `#63524E` | `#5C7096` |
+| `grainStroke` | `rgba(235,200,150,0.06)` | `rgba(210,240,224,0.055)` | `rgba(195,212,230,0.055)` | `rgba(255,110,56,0.075)` | `rgba(176,208,255,0.06)` |
+| `swatchHex / Accent` | `#1F1B18` / `#E5BD60` | `#133128` / `#E8C266` | `#283038` / `#D89B62` | `#1F0F10` / `#FF5B1F` | `#182A52` / `#7DB3F2` |
+
+### C. İlk Yüklemede Beyaz Parlamayı Önleme (Pre-Paint Script)
+`index.html` `<head>` içine senkron çalışan küçük bir IIFE koyarak `localStorage`’dan tema adını okuyup React açılmadan `document.documentElement.dataset.woodTheme`, `style.backgroundColor` ve `<meta name="theme-color">` değerlerini set edin.  
+> **Kritik Ders:** Mevcut `index.html` içindeki `bgMap` ile `woodThemes.ts` `studioBg` arasında bazı temalarda küçük sapma oluşmuştur (örn. `velvet`: `#171014` vs `#0D211B`, `obsidian`: `#121216` vs `#09090D`). Yeni oyunlarda bu haritayı **tek bir kaynaktan** (build adımı veya birebir aynı hex listesiyle) senkron tutun.
+
+---
+
+## 4. Semantik UI Renkleri, Yüzey Derinliği & Gölgeler
+
+### Semantik Vurgu Tokenları
+| Durum | Açık Tema | Koyu Tema |
+|---|---|---|
+| **Ana Aksiyon (Terracotta)** | `#D94E28` (hover `#C2421F`, tint `#FFF4F0`) | `#E66541` / metin `#FF997A` (tint `#3A221B`) |
+| **İpucu / Altın** | border `#C8A252/45`, bg `#FFF8E6`, text `#7C5911` | border `#E5BD60/35`, bg `#352A17`, text `#F4D584` |
+| **Çıkmaz / Uyarı (Amber)** | text `#9A5B0B`, bg `#FFF7E6`, simge `#D98218` | text `#F0BA59`, bg `#332410` |
+| **Çözüldü / Başarı (Zümrüt)** | text `#23583E`, bg `#EAF5EE`, simge `#388560` | text `#66C794` / `#7EE0AD`, bg `#1B2B22` |
+
+### Katman / Gölge Formülleri (Tailwind)
+- **Açık Panel:** `shadow-[0_14px_34px_-12px_rgba(28,25,23,0.10),inset_0_1px_0_rgba(255,255,255,0.9)]`
+- **Koyu Panel:** `shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)]`
+- **Tahta Şasisi (Dış Kasa):** `rounded-[18px] sm:rounded-[24px] lg:rounded-[26px]` · `p-2 sm:p-3.5 lg:p-4 xl:p-6` · `shadow-[0_24px_56px_-16px_rgba(24,16,10,0.48),inset_0_1px_0_rgba(255,255,255,0.18)]`
+- **İç Oyuk Hazne (Cavity):** `rounded-xl sm:rounded-2xl p-1.5 sm:p-2 lg:p-2.5 xl:p-3 shadow-[inset_0_6px_18px_rgba(0,0,0,0.72)]`
+- **Aktif Hücre Yuvası (Socket):** `p-[2px]` içinde `rounded-[8px] border shadow-[inset_0_2px_5px_rgba(0,0,0,0.48)]`
+- **Pasif/Kesik Hücre (Cutout):** Aynı ölçülerde `opacity-35` ve `inactiveSocketBg` / `inactiveSocketBorder`
+
+---
+
+## 5. Parça Koleksiyonları, 12 Ahşap Türü & Uyum (Harmony) Matrisi
+
+### A. 10 Parça Koleksiyonu & Otomatik Tema + Ses Uyumu (`PALETTE_HARMONY_PRESETS`)
+Bir oyuncu parça malzemesi seçtiğinde stüdyo teması ve ses profili tek tıkla uyumlu üçlüye geçer:
+
+| Koleksiyon ID | Ad | Swatch A / B | Desen Modu | Uyumlu Stüdyo Teması | Uyumlu Ses Profili |
+|---|---|---|---|---|---|
+| `natural` | Masif Ahşap | `#DFA14B` / `#6B432D` | `wood` | `walnut` | `wood` |
+| `classic` | Klasik Renkli | `#2D7FA3` / `#CA3D34` | `wood` | `night` | `brass` |
+| `marble` | Doğal Mermer | `#EFECE6` / `#1E5C54` | `marble` | `carrara` | `marble` |
+| `iznik` | İznik Çini | `#1D5CB8` / `#188C8C` | `iznik` | `sapphire` | `crystal` |
+| `sunset` | Gün Batımı | `#F76E2A` / `#A854C9` | `sunset` | `cedar` | `bamboo` |
+| `magma` | Magma Taşı | `#343138` / `#FF6B1A` | `magma` | `obsidian` | `brass` |
+| `stained` | Vitray Cam | `#1E6AD4` / `#E89D1E` | `stained` | `sapphire` | `crystal` |
+| `metallic` | Metalik | `#E6B84C` / `#3F8C7E` | `metallic` | `velvet` | `brass` |
+| `pastel` | Pastel | `#DF8696` / `#7FB392` | `pastel` | `birch` | `bamboo` |
+| `marshmallow` | Marshmallow | `#FF9CC2` / `#90E6D4` | `marshmallow` | `birch` | `bamboo` |
+
+### B. 12 Doğal Ahşap Türü & 3 Ton Kademesi (`PENTAMUS_PIECES`)
+Her taşta `fill`, `fillMid`, `highlight`, `edge`, `stroke`, `grainDark`, `grainLight`, `grainStyle`, `grainAngle`, `inkOnPiece` tanımlanır.
+
+| Taş | Ağaç | Kademe (`woodTone`) | `fill` | `fillMid` | `highlight` | `edge` | `stroke` | `inkOnPiece` |
+|---|---|---|---|---|---|---|---|---|
+| **I** | Akçaağaç | `light` | `#F5EDE0` | `#E8DBC6` | `#FFFBF3` | `#CBB89A` | `#947F60` | `#2C2115` |
+| **U** | Baltık Huş | `light` | `#EBD6A8` | `#D8BD85` | `#F8E9C8` | `#B4955C` | `#7D6333` | `#2C2115` |
+| **W** | Küllü Dişbudak | `light` | `#BEB9B1` | `#A29D94` | `#DAD6CF` | `#78736B` | `#4C4842` | `#22201D` |
+| **X** | Doğal Meşe | `light` | `#CFA86E` | `#B58B4E` | `#E8CA98` | `#8C6732` | `#5E431B` | `#2C2115` |
+| **P** | Bal Çam | `medium` | `#DFA14B` | `#C6842E` | `#F2BE72` | `#965E18` | `#663D0B` | `#2B1B08` |
+| **L** | Tik (Teak) | `medium` | `#BF7736` | `#A15B21` | `#DB9758` | `#753E12` | `#4D2608` | `#FFF9F0` |
+| **T** | Kiraz Ağacı | `medium` | `#C55D3D` | `#A74427` | `#E07F60` | `#7A2D17` | `#511A0B` | `#FFF7F1` |
+| **Z** | Akdeniz Zeytini | `medium` | `#8E994C` | `#727C35` | `#B4BF6E` | `#4F5720` | `#323810` | `#FFFDF4` |
+| **F** | Kestane | `medium` | `#A86A3E` | `#8B522A` | `#C78A5F` | `#633718` | `#40220D` | `#FFF7F0` |
+| **V** | Maun | `dark` | `#923026` | `#732018` | `#CA6A5F` | `#4D120D` | `#2E0905` | `#FFF5F4` |
+| **N** | Amerikan Cevizi | `dark` | `#6B432D` | `#52311E` | `#A67A60` | `#361E11` | `#1F1008` | `#FFF7F2` |
+| **Y** | Venge | `dark` | `#51443E` | `#3C312C` | `#96847A` | `#281F1C` | `#15100D` | `#F5EFEA` |
+
+> **Yeni Oyun Kuralı:** Satır/sıralama/blok oyununda taş sayısı 12’den azsa `light → medium → dark` dengesini koruyarak seç; 12’den fazlaysa yeni ton eklemeden önce kontrast ve renk körlüğü ayrımını (geometri/sembol + parlaklık farkı) sağla.
+
+---
+
+## 6. Tahta (Board) & Responsive Yerleşim Mimarisi
+
+Bu sistem 3 farklı ekran modu kullanır; **asla tek bir masaüstü düzenini mobile sıkıştırmaz**.
+
+### Mod 1 — Geniş Masaüstü (3 Sütunlu Stüdyo Kokpit)
+```text
+┌──────────────────────────────────────────────────────────┐
+│ HEADER (Logo | < Seviye > | Telemetri | Tema | Ayarlar)  │
+├──────────┬──────────────────────────────┬────────────────┤
+│ Sol Panel│      TAHTA (Şasi+Oyuk)       │ Sağ Konsol     │
+│ Taş Rafı │   Canlı Çözüm/İçgörü Satırı  │ Önizleme       │
+│192–222px │                              │ Aksiyonlar     │
+│          │                              │170–198px       │
+└──────────┴──────────────────────────────┴────────────────┘
+```
+
+### Mod 2 — Yatay Telefon & Yatay Tablet (2 Sütunlu L-Kokpit)
+`computeIsLandscapeBottomDock(viewportWidth, viewportHeight)` aktif olduğunda kullanılır.
+```text
+┌──────────────────────────────────────────────────────────┐
+│ COMPACT HEADER (Etiketler daralır, (i) popover açılır)   │
+├──────────┬───────────────────────────────────────────────┤
+│ Sol Raf  │            BÜYÜTÜLMÜŞ TAHTA                   │
+│116px tel │───────────────────────────────────────────────┤
+│168–192px │ Yatay Alt Konsol (Döndür·Çevir·Geri·İpucu·Sil)│
+└──────────┴───────────────────────────────────────────────┘
+```
+
+### Mod 3 — Dikey Telefon & Dikey Tablet ("1 ve 2 Birlikte")
+```text
+┌────────────────────────────┐
+│ COMPACT HEADER (2 satır)   │
+├────────────────────────────┤
+│ İnce Üst Aksiyon Şeridi    │  ← h-[40px] sm:h-9 (tahtanın ÜSTÜNDE!)
+├────────────────────────────┤
+│          TAHTA             │
+├────────────────────────────┤
+│ Esnek Taş Tepsisi          │  ← flex-1 min-h-0 (alt boşluğu doldurur)
+│ (Büyük, dokunsal kartlar)  │
+├────────────────────────────┤
+│ PortraitStatusCard         │  ← Canlı durum + seçili taş + Par hedefi
+└────────────────────────────┘
+```
+
+### Kesin Hücre Boyutu (`cellSize`) Hesaplama Formülleri (`src/App.tsx`)
+Tahta boyutu tahmini CSS ile değil, **gerçek piksel hesabıyla** verilir:
+
+```ts
+// 1) Yatay Telefon / Yatay Tablet (2-sütun L-kokpit)
+const isShortPhone = viewportHeight < 540;
+const leftPanelW = isShortPhone ? 116 : viewportWidth >= 1024 ? 192 : 168;
+const sideOverhead =
+  leftPanelW +
+  (isShortPhone
+    ? (viewportWidth >= 640 ? 122 : 75)
+    : (viewportWidth >= 1024 ? (viewportWidth >= 1280 ? 168 : 136) : 124));
+const verticalChrome = isShortPhone
+  ? (viewportWidth >= 640 ? (isExpanded ? 176 : 186) : (isExpanded ? 158 : 168))
+  : (isExpanded ? 218 : 238);
+const cellSize = Math.max(
+  20,
+  Math.min(
+    isShortPhone ? 58 : 104,
+    Math.floor((viewportWidth - sideOverhead) / safeCols),
+    Math.floor((viewportHeight - verticalChrome) / safeRows)
+  )
+);
+
+// 2) Dikey Telefon (< 640px)
+const fixedChromeW = safeCols > 8 ? 48 : 36;
+const cellSize = Math.max(18, Math.min(
+  48,
+  Math.floor((viewportWidth - fixedChromeW) / safeCols),
+  Math.floor((viewportHeight - 348) / safeRows)
+));
+
+// 3) Dikey Tablet (640px..1023px)
+const fixedChromeW = safeCols > 8 ? 78 : 60;
+const cellSize = Math.max(24, Math.min(
+  70,
+  Math.floor((viewportWidth - fixedChromeW) / safeCols),
+  Math.floor((viewportHeight - 268) / safeRows)
+));
+
+// 4) Masaüstü (>= 1024px)
+const maxContainer = isExpanded ? viewportWidth : Math.min(viewportWidth, 1920);
+const sideAndChromeOverhead = viewportWidth >= 1536 ? 580 : viewportWidth >= 1280 ? 526 : 462;
+const cellSize = Math.max(26, Math.min(
+  120,
+  Math.floor((maxContainer - sideAndChromeOverhead) / safeCols),
+  Math.floor((viewportHeight - (isExpanded ? 190 : 214)) / safeRows)
+));
+```
+
+### Header Breakpoint Disiplini
+- **Geniş masaüstü dışında** uzun durum/ipucu metni asla ekranda yer kaplamaz; `(i)` simgesine tıklanınca açılıp kapanan bir **popover** olur.
+- `Görünüm` / `Seviyeler` metin etiketleri `lg:` altında gizlenir (yalnızca simge).
+- `Tam Ekran` butonu `md:` altında gizlenir.
+- İkincil metrik (ör. alan/boyut etiketi) `lg:` altında gizlenir.
+- Dikey akış container’ında **her zaman** `overflow-x-hidden overflow-y-auto` birlikte kullanılır.
+
+---
+
+## 7. Hareket Dili (8 Keyframe & Easing)
+
+`src/index.css` içindeki tüm animasyonlar kısa, fiziksel ve kesintisizdir:
+
+| Sınıf | Süre & Easing | Etki | Kullanım |
+|---|---|---|---|
+| `.animate-settle` | `190ms cubic-bezier(0.16, 1, 0.3, 1)` | `scale(1.06 → 0.97 → 1)` | Taş yerine oturduğunda |
+| `.animate-piece-sheen` | `520ms cubic-bezier(0.22, 1, 0.36, 1)` | `translateX(-45% → 48%)`, parlama | Taş seçildi/oturduğunda |
+| `.animate-kintsugi-seam` | `640ms cubic-bezier(0.25, 0.7, 0.25, 1)` | `stroke-dashoffset: var(--seam-len, 60) → 0` | Altın çatlak çizim efekti |
+| `.animate-board-shimmer` | `750ms cubic-bezier(0.16, 1, 0.3, 1)` | `translateX(-30% → 130%)`, `opacity 0→0.45→0` | Zafer anı tahta parıltısı |
+| `.animate-victory-piece` | `520ms cubic-bezier(0.22, 1, 0.36, 1)` | `translateY(-4px) scale(1.035)` dalga | Zaferde taşların sırayla zıplaması |
+| `.animate-star-stamp` | `420ms cubic-bezier(0.22, 1, 0.36, 1)` | `scale(1.8) rotate(-14deg) → 0.92/3deg → 1` | Yıldız damgası |
+| `.animate-dead-pocket` | `1.5s ease-in-out infinite` | Amber `0.24→0.42` nefes alma | Çıkmaz boşluk uyarısı |
+| `.animate-victory-spark` | `1050ms cubic-bezier(0.16, 1, 0.3, 1)` | CSS değişkenli parçacık (`--vx`, `--vy`, `--vr`) | Zafer kıvılcımları |
+
+**Zorunlu Erişilebilirlik:**
+```css
+@media (prefers-reduced-motion: reduce) {
+  .animate-settle, .animate-piece-sheen, .animate-kintsugi-seam,
+  .animate-board-shimmer, .animate-victory-piece, .animate-star-stamp,
+  .animate-dead-pocket, .animate-victory-spark {
+    animation: none;
+  }
+}
+```
+
+---
+
+## 8. Prosedürel Web Audio Ses Motoru (Sıfır MP3/WAV)
+
+### A. Master DSP Zinciri
+```text
+[6 Profil Bus (GainNode)]
+   → Warm Lowpass (7200 Hz, Q: 0.55)
+   → WaveShaper Saturator (1024 örnek, tanh(x * 1.16) / tanh(1.16), oversample: '2x')
+   → DynamicsCompressor (threshold: -11 dB, knee: 15, ratio: 5, attack: 0.0025s, release: 0.16s)
+   → Master Gain (varsayılan: 0.85)
+   → ctx.destination
+```
+- **Stereo Pan:** `StereoPannerNode`, `[-0.8, +0.8]` aralığına kırpılır (taş tahtanın soluna konunca soldan, sağına konunca sağdan gelir).
+- **Tamponlar:**
+  - Kısa darbe beyaz gürültüsü: `0.24s`, `exp(-i / (sampleRate * 0.026))`
+  - Pembe/türbülanslı rüzgar gürültüsü: `2.65s`, Paul Kellet 6-aşamalı filtre, peak `0.92` normalizasyonlu
+- **Mermer Salon Reverb IR (`ConvolverNode`):**
+  - `0.86s` stereo buffer
+  - Sol erken yansımalar (`[sn, genlik]`): `[0.011, 0.56], [0.023, -0.43], [0.036, 0.35], [0.055, 0.27], [0.081, -0.2], [0.114, 0.14], [0.156, 0.09]`
+  - Sağ erken yansımalar: `[0.014, -0.52], [0.027, 0.42], [0.041, -0.34], [0.061, 0.26], [0.089, 0.19], [0.123, -0.14], [0.168, 0.09]`
+  - Yayılım kuyruğu: `0.015s` sonrası `exp(-t/0.185) * 0.25`, tek kutuplu LP (`0.74 / 0.26`)
+  - Çıkış sönümleme: `lowpass 1650 Hz (Q: 0.65)` → wet gain `0.76`
+
+### B. Ton Ölçekleme & Harmonik Akış
+- **Taş Ağırlık Ölçeği (`toneScale`):**
+  - `light`: `pitch: 1.18`, `decay: 0.9`, `windShift: 1.24`
+  - `medium`: `pitch: 1.0`, `decay: 1.0`, `windShift: 1.0`
+  - `dark`: `pitch: 0.84`, `decay: 1.16`, `windShift: 0.78`
+- **Arka Arkaya Yerleştirme Akışı:** `2600ms` içinde konan her taş şu oranlarla yarım ton yükselir:  
+  `HARMONIC_PLACE_RATIOS = [1.0, 1.059, 1.122, 1.189, 1.26]`
+- **Doğallık Titreşimi:** `jitter = 0.97 + Math.random() * 0.06` (robotik tekrar hissini kırar).
+
+### C. 11 Tema × Ahşap Akustik Eğrisi (`woodTimberCurve`)
+| Tema | `pitch` | `decay` | `knock` | Karakter |
+|---|---|---|---|---|
+| `birch` | `1.13` | `0.94` | `1.10` | Parlak, kuru, net |
+| `carrara` | `1.11` | `1.04` | `1.05` | Mineral, berrak |
+| `cedar` | `1.09` | `1.02` | `1.05` | Canlı, sıcak |
+| `olive` | `1.07` | `0.96` | `1.08` | Sıkı, tok |
+| `sapphire` | `1.04` | `1.15` | `0.98` | Geniş, yankılı |
+| `pomegranate` | `1.00` | `1.16` | `1.00` | Dengeli, derin |
+| `velvet` | `0.96` | `1.20` | `0.92` | Yumuşak, uzun |
+| `walnut` | `0.94` | `1.10` | `0.92` | Sıcak ceviz, klasik |
+| `night` | `0.90` | `1.18` | `0.96` | Tok abanoz |
+| `slate` | `0.88` | `1.14` | `1.02` | Taş, kuru-tok |
+| `obsidian` | `0.85` | `1.22` | `1.04` | En derin, güçlü |
+
+### D. 6 Ses Profili — `playPlace` Kesin Parametreleri
+| Profil | Temel Ses Katmanları | Frekans / Süre / Gain |
+|---|---|---|
+| `wood` | Çift darbe (`playWoodStrike`): ana + `34ms` sonra küçük oturma tıkı | `182Hz` (`decay 0.096`, `gain 0.22`, `knock 1320Hz/0.24`, BP `Q:2.2`) + `410Hz` (`decay 0.04`, `gain 0.075`, `knock 2400Hz/0.08`) |
+| `marble` | Topuk darbesi + `90ms` palto hışırtısı + `72ms` parmak ucu oturması | `stone 720Hz`, `click 1620Hz`, `body 450→165Hz`, `hallSend 0.72` + ikinci tık `stone 900Hz`, `click 1950Hz`, `hallSend 0.26` |
+| `wind` | Hava yarığı + vakum + derin basınç darbesi | `3400→2100→190Hz`, `dur 0.56s`, `Q 2.8`, `attack 0.045s`, `gain 0.46`, `sizzle 0.22`, `vacuum 0.13`, `impact 142Hz / 0.34s / 0.44` |
+| `crystal` | Ana çan + `32ms` sonra oktav parıltı | `659.25Hz` (`decay 0.3`, `gain 0.16`, `spark 0.08`) + `1318.5Hz` (`decay 0.18`, `gain 0.06`, `spark 0.03`) |
+| `bamboo` | İçi boş marimba darbesi | `329.63Hz` (`decay 0.24`, `gain 0.21`, `airGain 0.11`) |
+| `brass` | Saat mekaniği + `28ms` sonra yay oturması | `380Hz` (`click 2700Hz`, `decay 0.14`, `gain 0.19`) + `760Hz` (`click 3400Hz`, `decay 0.07`, `gain 0.085`) |
+
+- **Döndürme (`playRotate`) & Çevirme (`playFlip`):** `wood` `520Hz`/`2600Hz` (`0.036s`) — çevirmede çift dokunuş (`420Hz` + `52ms` sonra `560Hz`); `crystal` `1174.66Hz`; `bamboo` `587.33Hz`; `brass` `720Hz`/`3500Hz`.
+- **Malzeme Nüans Katmanı (`playMaterialNuance`):** `natural`/`classic` dışında her palet üstüne ince bir harmonik ekler: `marshmallow` (`528/660Hz` sine, `1.045x` yükselme), `iznik` (`1480Hz`), `magma` (`660Hz` triangle), `sunset` (`740Hz`), `stained` (`1640Hz`), `marble` (`1180Hz`), `metallic` (`1320Hz` triangle), `pastel` (`620Hz`).
+- **Mobil Yaşam Döngüsü:** `visibilitychange` gizlenince `ctx.suspend()`, geri gelince / `pageshow` / `focus` / `pointerdown` anında `ctx.resume().catch(() => {})`.
+
+---
+
+## 9. Haptic (Titreşim) Sözlüğü (`src/game/haptics.ts`)
+
+| Olay (`HapticKind`) | Desen (`ms`) | His |
+|---|---|---|
+| `pickup` | `6` | Tüy gibi dokunma |
+| `place` | `11` | Net oturma tıkı |
+| `rotate` | `5` | İnce klik |
+| `slider` | `7` | Mekanik çentik |
+| `invalid` | `[14, 28, 14]` | Çift red titreşimi |
+| `victory` | `[14, 32, 18, 32, 28]` | Yükselen kutlama ritmi |
+
+`navigator.vibrate` yoksa veya tarayıcı engellerse sessizce yok sayar (`try/catch`, masaüstü/iOS/headless güvenli).
+
+---
+
+## 10. İlerleme, Yıldız Formülü & Veri Şeması (`src/game/progress.ts`)
+
+Tek bir sürümlenmiş `localStorage` anahtarı kullanın (`<oyun>_progress_v1`).
+
+```ts
+// 3-Yıldız Kuralı (her zeka/bulmaca oyununa uyarlanabilir)
+export function calculateStars(parSeconds: number, elapsedSeconds: number, hintsUsed: number): 1 | 2 | 3 {
+  if (hintsUsed === 0 && elapsedSeconds <= parSeconds) return 3;
+  if (hintsUsed <= 1 && elapsedSeconds <= parSeconds * 1.8) return 2;
+  return 1;
+}
+```
+- **Tercihleri Koruyan Sıfırlama:** `resetPlayerProgress(prev, keepPreferences = true)` ile ilerleme silinirken `soundMuted`, `soundVolume`, `soundProfile`, `woodTheme`, `piecePalette`, `language` **korunur**.
+- **Şema Disiplini:** Seviye rekorları (`completed`, `bestSeconds`, `bestMoves`, `stars`), keşfedilen çözümler (`discoveredSolutions`), günlük seri (`dailyCompletedDates`), başarımlar (`achievementsUnlocked`) ve tercihler aynı tipli objede tutulur.
+
+---
+
+## 11. Bu Projede Bizzat Yakalanıp Çözülen Tuzaklar (Anti-Pattern Listesi)
+
+Yeni oyun yaparken **asla tekrar etme**:
+
+1. **Dış Şasi Kalınlığını Küçük Hesaplamak:** `availW` hesabına sadece taş rafını ekleyip tahta şasi padding’i + sürgü + border + flex gap’i unutmak yatayda taşma veya devasa boşluk yaratır. **Kural:** Dış çerçevenin her breakpoint’teki gerçek piksel toplamını formüle birebir yaz.
+2. **Dikeyde `overflow-y-auto` ile `overflow-x-hidden`’ı Unutmak:** Gölge veya `scale()` animasyonu görünmez bir yatay kaydırma çubuğu çıkarır. **Kural:** Her dikey kaydırma konteynerine `overflow-x-hidden overflow-y-auto` ikilisini koy.
+3. **Aksiyon Çubuğunu Dikey Mobilde En Alta Atmak:** Başparmak erişimi ve taşların üstünü örtme sorunu çıkar. **Kural:** Dikey telefon/tablette ince aksiyon şeridini (`h-[40px] sm:h-9`) **tahtanın hemen üstüne**, esnek taş tepsisini **altına**, canlı durum/par kartını **en alta** koy.
+4. **Açıklama/Durum Metnini Mobil Ekrana Sabit Yazmak:** Değerli dikey alanı yer. **Kural:** Geniş masaüstü dışında `(i)` simgesi + açılır popover kullan.
+5. **Header Çarpışması (`640–767px`):** Seviye okları ile telemetri üst üste biner. **Kural:** Metin etiketlerini `lg:`, Tam Ekran’ı `md:`, ikincil metrikleri `lg:` altında gizle.
+6. **Pre-Paint Tema Sapması:** `index.html` `bgMap` değerleri ile tema dosyasındaki `studioBg` değerlerini ayrı elle güncellemek ilk karede renk sıçraması yapar. **Kural:** Birebir senkron tut.
+7. **Sabit Tohumsuz (Random) Doku Üretimi:** `Math.random()` ile çizilen SVG damar veya çatlak her render’da titrer. **Kural:** Sabit tohumlu deterministik PRNG kullan (`pieceCraft.ts` yaklaşımı).
+
+---
+
+## 12. Yeni Oyun Başlatırken Kopyala-Yapıştır Master Prompt Şablonu
+
+```text
+Bu oyun için Pentamus Atölyesi Tasarım & Mimari Sistemini birebir uygula:
+
+- Tipografi: Bricolage Grotesque (500/600/700 display), Plus Jakarta Sans (400/500/600/700 gövde),
+  JetBrains Mono (500/600 + tabular-nums sayaç/süre/skor).
+- Temalar: 11 stüdyo teması (birch, walnut [varsayılan], olive, pomegranate, cedar, carrara,
+  night, obsidian, velvet, sapphire, slate) + 10 malzeme paleti ve otomatik tema+ses uyum matrisi.
+  index.html içinde localStorage'dan okuyan zero-flash pre-paint tema scripti ekle (hexleri birebir senkron tut).
+- Yüzey & Derinlik: Tahta 3 katmanlı olacak (gradyanlı dış şasi + derin inset gölgeli iç oyuk hazne +
+  yuvarlatılmış gömme hücre yuvaları). Semantik vurgular: terracotta #D94E28, altın ipucu, amber çıkmaz,
+  zümrüt çözüm — her uyarıda renk yanında mutlaka simge + düz metin olsun.
+- Responsive 3 Mod:
+  1) Geniş masaüstü (>=1024px): 3 sütun kokpit (Sol tepsi + Büyük Tahta + Sağ konsol).
+  2) Yatay telefon & yatay tablet: 2 sütun L-kokpit (Sol tepsi + Sağda büyük tahta + yatay alt aksiyon konsolu).
+  3) Dikey telefon & dikey tablet: Header → İnce üst aksiyon şeridi (h-[40px] sm:h-9) → Tahta →
+     Esnek taş/eleman tepsisi (flex-1 min-h-0) → Alt canlı durum/par hedefi kartı.
+  Hücre boyutunu dış şasi/padding/gap dahil gerçek piksel formülüyle hesapla; overflow-x-hidden kullan;
+  dar ekranlarda uzun açıklamaları (i) popover içine al.
+- Hareket: settle-pop (190ms), piece-sheen (520ms), star-stamp (420ms), board-shimmer (750ms),
+  victory-piece-wave (520ms), dead-pocket-pulse (1.5s) + prefers-reduced-motion desteği.
+- Ses: Sıfır ses dosyası. Web Audio API ile 6 fiziksel profil (wood, marble, wind, crystal, bamboo, brass),
+  LP 7200Hz → tanh(1.16) saturator → Compressor (-11dB, 5:1) → Master Gain (0.85), stereo pan [-0.8, 0.8],
+  11 tema woodTimberCurve, light/medium/dark toneScale ve 2600ms harmonik seri oranı
+  [1.0, 1.059, 1.122, 1.189, 1.26]. Mobilde visibilitychange/pageshow/pointerdown ile güvenli resume/suspend.
+- Titreşim: pickup:6, place:11, rotate:5, slider:7, invalid:[14,28,14], victory:[14,32,18,32,28].
+- İlerleme: Tek localStorage anahtarı (<oyun>_progress_v1), 3-yıldız kuralı
+  (3★: 0 ipucu & <= parSeconds, 2★: <=1 ipucu & <= parSeconds*1.8, 1★: diğer), tercihleri koruyan reset.
+
+Oyun Konsepti: [OYUNUN ADINI VE KURALINI BURAYA YAZ]
+```
+
+---
+
+## Hızlı Son Kontrol Listesi
+- [ ] `index.html` viewport’ta `viewport-fit=cover` ve senkron pre-paint script var mı?
+- [ ] Tüm sayısal sayaçlarda `tabular-nums` aktif mi?
+- [ ] Dikey telefon (`390×844`), dikey tablet (`768×1024`), yatay telefon (`844×390`) ve masaüstü (`1440×900`)’da yatay scrollbar sıfır mı?
+- [ ] Header’da `640–767px` aralığında hiçbir düğme/metrik çakışmıyor mu?
+- [ ] `prefers-reduced-motion` ve ses sessize alma/geri açma doğru çalışıyor mu?
+- [ ] Tüm renkli uyarıların yanında simge + metin var mı?

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#EFEAE1" />
+    <title>Gökdelenler — Skyscrapers</title>
+    <meta
+      name="description"
+      content="4×4, 5×5 ve 6×6 tahtalarda tek çözümlü, kademeli ipuçlu ve dokunsal atölye estetiğine sahip gökdelen mantık bulmacası."
+    />
+    <meta property="og:title" content="Gökdelenler — Skyscrapers" />
+    <meta
+      property="og:description"
+      content="4×4, 5×5 ve 6×6 tahtalarda tek çözümlü, kademeli ipuçlu ve dokunsal atölye estetiğine sahip gökdelen mantık bulmacası."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        var bgMap = {
+          birch: '#FBF7EE',
+          walnut: '#EFEAE1',
+          olive: '#EEF0E2',
+          pomegranate: '#F6ECE8',
+          cedar: '#F9EFE6',
+          carrara: '#F4F2EE',
+          night: '#151210',
+          obsidian: '#09090D',
+          velvet: '#0D211B',
+          sapphire: '#0E1526',
+          slate: '#161B20',
+        };
+        var theme = 'walnut';
+        try {
+          var raw = localStorage.getItem('skyscrapers_progress_v1');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            var saved = parsed && parsed.preferences && parsed.preferences.studioTheme;
+            if (saved && bgMap[saved]) theme = saved;
+          }
+        } catch (e) {}
+        var bg = bgMap[theme] || bgMap.walnut;
+        document.documentElement.dataset.woodTheme = theme;
+        document.documentElement.style.backgroundColor = bg;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', bg);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

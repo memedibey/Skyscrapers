@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  margin: 0;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-safe-shell {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+/* 8 fiziksel atölye animasyonu */
+@keyframes settle-pop {
+  0% {
+    transform: scale(1.06);
+  }
+  58% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes piece-sheen {
+  0% {
+    transform: translateX(-45%) skewX(-16deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.48;
+  }
+  100% {
+    transform: translateX(148%) skewX(-16deg);
+    opacity: 0;
+  }
+}
+
+@keyframes kintsugi-seam {
+  0% {
+    stroke-dashoffset: var(--seam-len, 60);
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes board-shimmer {
+  0% {
+    transform: translateX(-30%) skewX(-18deg);
+    opacity: 0;
+  }
+  42% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(130%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes victory-piece-wave {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  48% {
+    transform: translateY(-4px) scale(1.035);
+  }
+}
+
+@keyframes star-stamp {
+  0% {
+    transform: scale(1.8) rotate(-14deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(0.92) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes dead-pocket-pulse {
+  0%,
+  100% {
+    opacity: 0.24;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes victory-spark {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--vx, 0px), var(--vy, -48px)) rotate(var(--vr, 140deg)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.animate-settle {
+  animation: settle-pop 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-piece-sheen {
+  opacity: 0;
+  animation: piece-sheen 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-kintsugi-seam {
+  stroke-dasharray: var(--seam-len, 60);
+  animation: kintsugi-seam 640ms cubic-bezier(0.25, 0.7, 0.25, 1) forwards;
+}
+
+.animate-board-shimmer {
+  animation: board-shimmer 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-victory-piece {
+  animation: victory-piece-wave 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-star-stamp {
+  animation: star-stamp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dead-pocket {
+  animation: dead-pocket-pulse 1.5s ease-in-out infinite;
+}
+
+.animate-victory-spark {
+  animation: victory-spark 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* İnce kaydırma çubuğu */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(128, 114, 96, 0.28);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-settle,
+  .animate-piece-sheen,
+  .animate-kintsugi-seam,
+  .animate-board-shimmer,
+  .animate-victory-piece,
+  .animate-star-stamp,
+  .animate-dead-pocket,
+  .animate-victory-spark {
+    animation: none !important;
+  }
+}
