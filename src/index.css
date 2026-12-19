@@ -6,28 +6,75 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  overscroll-behavior: none;
-  -webkit-tap-highlight-color: transparent;
-}
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
 
-body {
-  font-family: var(--font-sans);
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  margin: 0;
-}
+  body {
+    font-family: var(--font-sans);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    margin: 0;
+  }
 
-input,
-textarea,
-[contenteditable='true'] {
-  user-select: text;
-  -webkit-user-select: text;
-  -webkit-touch-callout: default;
+  input,
+  textarea,
+  [contenteditable='true'] {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  html[data-wood-theme='birch'] {
+    background-color: #fbf7ee;
+    color-scheme: light;
+  }
+  html[data-wood-theme='walnut'] {
+    background-color: #efeae1;
+    color-scheme: light;
+  }
+  html[data-wood-theme='olive'] {
+    background-color: #eef0e2;
+    color-scheme: light;
+  }
+  html[data-wood-theme='pomegranate'] {
+    background-color: #f6ece8;
+    color-scheme: light;
+  }
+  html[data-wood-theme='carrara'] {
+    background-color: #f4f2ee;
+    color-scheme: light;
+  }
+  html[data-wood-theme='cedar'] {
+    background-color: #f9efe6;
+    color-scheme: light;
+  }
+  html[data-wood-theme='night'] {
+    background-color: #151210;
+    color-scheme: dark;
+  }
+  html[data-wood-theme='velvet'] {
+    background-color: #0d211b;
+    color-scheme: dark;
+  }
+  html[data-wood-theme='slate'] {
+    background-color: #161b20;
+    color-scheme: dark;
+  }
+  html[data-wood-theme='obsidian'] {
+    background-color: #09090d;
+    color-scheme: dark;
+  }
+  html[data-wood-theme='sapphire'] {
+    background-color: #0e1526;
+    color-scheme: dark;
+  }
 }
 
 .font-display {
@@ -61,14 +108,14 @@ textarea,
 
 @keyframes piece-sheen {
   0% {
-    transform: translateX(-45%) skewX(-16deg);
+    transform: translateX(-45%);
     opacity: 0;
   }
   30% {
     opacity: 0.48;
   }
   100% {
-    transform: translateX(148%) skewX(-16deg);
+    transform: translateX(48%);
     opacity: 0;
   }
 }
@@ -126,10 +173,12 @@ textarea,
 @keyframes dead-pocket-pulse {
   0%,
   100% {
-    opacity: 0.24;
+    background-color: rgba(245, 158, 11, 0.22);
+    border-color: rgba(251, 191, 36, 0.75);
   }
   50% {
-    opacity: 0.42;
+    background-color: rgba(245, 158, 11, 0.42);
+    border-color: rgba(251, 191, 36, 0.98);
   }
 }
 
@@ -192,6 +241,14 @@ textarea,
 .studio-scroll::-webkit-scrollbar-thumb {
   background: rgba(128, 114, 96, 0.28);
   border-radius: 999px;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

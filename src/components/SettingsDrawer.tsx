@@ -223,6 +223,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className="w-4 h-4 accent-amber-600"
               />
             </label>
+            <label className="flex items-center justify-between py-1.5 text-sm cursor-pointer">
+              <span>Binalarda kat numarası göster</span>
+              <input
+                type="checkbox"
+                checked={preferences.showBuildingNumbers}
+                onChange={(e) => onUpdatePrefs({ showBuildingNumbers: e.target.checked })}
+                className="w-4 h-4 accent-amber-600"
+              />
+            </label>
           </section>
 
           {/* İlerleme sıfırlama (tercihler korunur) */}

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Building2,
   CheckCircle2,
   Eraser,
   Eye,
@@ -13,134 +14,243 @@ import type { MaterialPaletteId, StudioThemeTokens } from '../core/themes';
 import type { BoardSize } from '../game/types';
 import { SkyscraperSvg } from './SkyscraperSvg';
 
+export type PlacementToolMode = 'place' | 'note' | 'erase';
+
+interface ModeSwitchProps {
+  theme: StudioThemeTokens;
+  toolMode: PlacementToolMode;
+  compact?: boolean;
+  iconOnly?: boolean;
+  onChangeMode: (mode: PlacementToolMode) => void;
+}
+
+/** Ergonomik olarak bina seçim rafından tamamen ayrılmış yerleştirme modu kapsülü */
+export const ModeSwitch: React.FC<ModeSwitchProps> = ({
+  theme,
+  toolMode,
+  compact = false,
+  iconOnly = false,
+  onChangeMode,
+}) => {
+  const items: { id: PlacementToolMode; label: string; icon: React.ReactNode }[] = [
+    { id: 'place', label: 'Bina', icon: <Building2 className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'note', label: 'Not', icon: <Pencil className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'erase', label: 'Silgi', icon: <Eraser className="w-3.5 h-3.5 shrink-0" /> },
+  ];
+
+  return (
+    <div
+      data-mode-switch="true"
+      className="grid grid-cols-3 gap-1 p-1 rounded-xl w-full"
+      style={{
+        backgroundColor: theme.panelWell,
+        border: `1px solid ${theme.panelBorder}`,
+      }}
+      role="group"
+      aria-label="Yerleştirme modu"
+    >
+      {items.map((item) => {
+        const active = toolMode === item.id;
+        const activeBg =
+          item.id === 'note'
+            ? theme.semantic.hintBg
+            : item.id === 'erase'
+            ? theme.semantic.warnBg
+            : theme.panelSurface;
+        const activeColor =
+          item.id === 'note'
+            ? theme.semantic.hintText
+            : item.id === 'erase'
+            ? theme.semantic.warnText
+            : theme.studioTextPrimary;
+        const activeBorder =
+          item.id === 'note'
+            ? theme.semantic.hintBorder
+            : item.id === 'erase'
+            ? theme.semantic.warnBorder
+            : theme.panelBorder;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            title={item.label}
+            aria-label={`${item.label} modu`}
+            onClick={() => onChangeMode(item.id)}
+            aria-pressed={active}
+            className={`flex items-center justify-center rounded-lg font-semibold transition-all duration-150 whitespace-nowrap overflow-hidden ${
+              iconOnly
+                ? 'px-0 py-2'
+                : compact
+                ? 'gap-1 px-1.5 py-1.5 text-[11px]'
+                : 'gap-1.5 px-2.5 py-2 text-xs'
+            }`}
+            style={{
+              backgroundColor: active ? activeBg : 'transparent',
+              color: active ? activeColor : theme.studioTextMuted,
+              border: `1px solid ${active ? activeBorder : 'transparent'}`,
+              boxShadow: active ? '0 2px 8px -2px rgba(0,0,0,0.18)' : 'none',
+            }}
+          >
+            {item.icon}
+            {!iconOnly && <span>{item.label}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 interface HeightRackProps {
   size: BoardSize;
   theme: StudioThemeTokens;
   paletteId: MaterialPaletteId;
   noteMode: boolean;
-  counts: number[]; // index 1..size tahtada kaç kez kullanıldı
+  activeHeight: number | null;
+  counts: number[];
   orientation: 'vertical' | 'horizontal';
   compact?: boolean;
   onPickHeight: (h: number) => void;
-  onToggleNoteMode: () => void;
 }
 
+/**
+ * Bina seçim tepsisi — yerleştirme araçlarından tamamen ayrı, sergileme yuvalı mimari raf.
+ * Her gökdelen ortak taban çizgisinde yükselerek 1 → N şehir silueti oluşturur.
+ */
 export const HeightRack: React.FC<HeightRackProps> = ({
   size,
   theme,
   paletteId,
   noteMode,
+  activeHeight,
   counts,
   orientation,
   compact = false,
   onPickHeight,
-  onToggleNoteMode,
 }) => {
   const isVertical = orientation === 'vertical';
 
   return (
     <div
-      className={`flex ${
-        isVertical ? 'flex-col gap-2' : 'flex-row flex-wrap items-stretch justify-center gap-1.5 sm:gap-2'
-      }`}
+      className={
+        isVertical
+          ? compact
+            ? 'grid grid-cols-2 gap-1.5'
+            : 'grid grid-cols-2 gap-2.5'
+          : 'grid w-full gap-1.5 sm:gap-2'
+      }
+      style={!isVertical ? { gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` } : undefined}
     >
-      {/* Bina / Not modu anahtarı */}
-      <div
-        className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${isVertical ? 'w-full' : 'w-full max-w-[260px]'}`}
-        style={{
-          backgroundColor: theme.panelWell,
-          border: `1px solid ${theme.panelBorder}`,
-        }}
-        role="group"
-        aria-label="Yerleştirme modu"
-      >
-        <button
-          type="button"
-          onClick={() => noteMode && onToggleNoteMode()}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap"
-          style={{
-            backgroundColor: !noteMode ? theme.panelSurface : 'transparent',
-            color: !noteMode ? theme.studioTextPrimary : theme.studioTextMuted,
-            boxShadow: !noteMode ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
-          }}
-        >
-          Bina
-        </button>
-        <button
-          type="button"
-          onClick={() => !noteMode && onToggleNoteMode()}
-          className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap"
-          style={{
-            backgroundColor: noteMode ? theme.semantic.hintBg : 'transparent',
-            color: noteMode ? theme.semantic.hintText : theme.studioTextMuted,
-            border: noteMode ? `1px solid ${theme.semantic.hintBorder}` : '1px solid transparent',
-          }}
-        >
-          <Pencil className="w-3 h-3 shrink-0" aria-hidden="true" />
-          <span>Not</span>
-        </button>
-      </div>
+      {Array.from({ length: size }, (_, idx) => {
+        const h = idx + 1;
+        const used = counts[h] ?? 0;
+        const remaining = Math.max(0, size - used);
+        const exhausted = used >= size;
+        const isActive = activeHeight === h;
 
-      {/* Yükseklik seçim kartları */}
-      <div
-        className={
-          isVertical
-            ? 'grid grid-cols-2 gap-2'
-            : 'grid w-full gap-1.5 sm:gap-2'
-        }
-        style={
-          !isVertical
-            ? { gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }
-            : undefined
-        }
-      >
-        {Array.from({ length: size }, (_, idx) => {
-          const h = idx + 1;
-          const used = counts[h] ?? 0;
-          const remaining = Math.max(0, size - used);
-          const exhausted = used >= size;
-          return (
-            <button
-              key={h}
-              type="button"
-              aria-label={`${h} katlı bina${noteMode ? ' notu' : ''} yerleştir (${remaining} kaldı)`}
-              onClick={() => onPickHeight(h)}
-              className={`group relative flex items-center justify-center rounded-xl transition-transform duration-150 active:scale-95 focus:outline-none focus-visible:ring-2 ${
-                isVertical
-                  ? compact
-                    ? 'flex-col py-1.5 px-1 min-h-[60px]'
-                    : 'flex-col py-2 px-1.5 min-h-[78px]'
+        return (
+          <button
+            key={h}
+            type="button"
+            aria-label={`${h} katlı bina${noteMode ? ' notu' : ''} seç (${remaining} kaldı)`}
+            onClick={() => onPickHeight(h)}
+            className={`group relative flex flex-col items-center justify-end rounded-2xl transition-all duration-150 active:scale-[0.96] hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 ${
+              isVertical
+                ? compact
+                  ? 'p-1 min-h-[58px]'
+                  : 'p-2 min-h-[90px]'
+                : compact
+                ? 'p-1.5 min-h-[76px]'
+                : 'p-2 min-h-[92px]'
+            } ${exhausted && !noteMode ? 'opacity-45' : ''}`}
+            style={{
+              background: isActive
+                ? theme.isDark
+                  ? `linear-gradient(180deg, rgba(232,194,102,0.16) 0%, rgba(0,0,0,0.42) 100%)`
+                  : `linear-gradient(180deg, rgba(232,194,102,0.28) 0%, rgba(255,255,255,0.96) 100%)`
+                : theme.isDark
+                ? 'linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(255,255,255,0.04) 100%)'
+                : 'linear-gradient(180deg, rgba(48,34,18,0.05) 0%, rgba(255,255,255,0.90) 100%)',
+              border: `1.5px solid ${
+                isActive
+                  ? theme.sliderFrom
+                  : exhausted
+                  ? theme.semantic.successBorder
+                  : theme.panelBorder
+              }`,
+              boxShadow: isActive
+                ? `0 0 14px -3px ${theme.sliderFrom}77, inset 0 1px 4px rgba(0,0,0,0.15)`
+                : theme.isDark
+                ? 'inset 0 3px 10px rgba(0,0,0,0.58), 0 1px 0 rgba(255,255,255,0.06)'
+                : 'inset 0 1px 4px rgba(48,34,18,0.08), 0 1px 0 rgba(255,255,255,0.95)',
+            }}
+          >
+            {exhausted && !noteMode && (
+              <CheckCircle2
+                aria-hidden="true"
+                className="absolute top-1 right-1 w-3 h-3"
+                style={{ color: theme.semantic.successIcon }}
+              />
+            )}
+            <div
+              className={`flex items-center justify-center rounded-xl overflow-hidden ${
+                compact && isVertical
+                  ? 'w-10 h-10'
                   : compact
-                  ? 'flex-col py-2 px-1 min-h-[70px]'
-                  : 'flex-col py-2.5 px-1.5 min-h-[82px]'
-              } ${exhausted && !noteMode ? 'opacity-60' : ''}`}
+                  ? 'w-11 h-11'
+                  : isVertical
+                  ? 'w-14 h-14'
+                  : 'w-12 h-12 sm:w-14 sm:h-14'
+              }`}
               style={{
-                backgroundColor: theme.panelSurface,
-                border: `1px solid ${theme.panelBorder}`,
+                backgroundColor: theme.socketBg,
+                border: `1px solid ${theme.socketBorder}`,
                 boxShadow: theme.isDark
-                  ? '0 6px 16px -8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06)'
-                  : '0 6px 16px -8px rgba(28,25,23,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
+                  ? 'inset 0 2px 6px rgba(0,0,0,0.55)'
+                  : 'inset 0 1px 3px rgba(56,42,24,0.12)',
               }}
             >
-              <div className={compact ? 'w-11 h-11' : isVertical ? 'w-12 h-12' : 'w-12 h-12 sm:w-14 sm:h-14'}>
-                <SkyscraperSvg
-                  height={h}
-                  maxHeight={size}
-                  paletteId={paletteId}
-                  seed={h * 19}
-                  showNumber
-                />
-              </div>
+              <SkyscraperSvg
+                height={h}
+                maxHeight={size}
+                paletteId={paletteId}
+                seed={h * 19}
+                showNumber={false}
+                showFloorSlots
+                isLightBoard={!theme.isDark}
+              />
+            </div>
+            <div
+              className={`mt-1 w-full flex items-center justify-center leading-none whitespace-nowrap ${
+                compact ? 'gap-0.5' : 'gap-1'
+              }`}
+            >
               <span
-                className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num leading-none"
-                style={{ color: exhausted ? theme.semantic.successIcon : theme.studioTextMuted }}
+                className={`${compact ? 'text-[9.5px]' : 'text-[11px]'} font-mono-num font-bold`}
+                style={{
+                  color: exhausted
+                    ? theme.semantic.successIcon
+                    : isActive
+                    ? theme.isDark
+                      ? theme.sliderFrom
+                      : theme.studioTextPrimary
+                    : theme.studioTextPrimary,
+                }}
               >
-                {used}/{size}
+                {h}
               </span>
-            </button>
-          );
-        })}
-      </div>
+              <span
+                className={`${compact ? 'text-[8px]' : 'text-[9.5px] sm:text-[10px]'} font-mono-num opacity-75`}
+                style={{
+                  color: exhausted ? theme.semantic.successIcon : theme.studioTextMuted,
+                }}
+              >
+                {compact ? `(${used}/${size})` : `· ${used}/${size}`}
+              </span>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 };
@@ -185,7 +295,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
 
   if (isStrip) {
     return (
-      <div className="flex items-center justify-between gap-1 h-[40px] sm:h-9 w-full px-1">
+      <div className="flex items-center justify-between gap-1 h-[38px] w-full px-0.5">
         <div className="flex items-center gap-1">
           <button
             type="button"

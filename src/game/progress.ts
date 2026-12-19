@@ -16,6 +16,7 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
   soundVolume: 0.85,
   autoClearNotes: true,
   showSightlines: true,
+  showBuildingNumbers: false,
   tutorialSeen: false,
 };
 
@@ -113,6 +114,10 @@ export function loadProgress(storage?: Pick<Storage, 'getItem'>): PlayerProgress
         typeof p.autoClearNotes === 'boolean' ? p.autoClearNotes : DEFAULT_PREFERENCES.autoClearNotes,
       showSightlines:
         typeof p.showSightlines === 'boolean' ? p.showSightlines : DEFAULT_PREFERENCES.showSightlines,
+      showBuildingNumbers:
+        typeof p.showBuildingNumbers === 'boolean'
+          ? p.showBuildingNumbers
+          : DEFAULT_PREFERENCES.showBuildingNumbers,
       tutorialSeen: typeof p.tutorialSeen === 'boolean' ? p.tutorialSeen : false,
     };
 

@@ -15,73 +15,105 @@ import {
   type PuzzleDefinition,
 } from './types';
 
+const tierCache = new Map<string, PuzzleDefinition[]>();
+const usedGlobalSignatures = new Set<string>();
 let cachedCatalog: PuzzleDefinition[] | null = null;
 
-const PUZZLES_PER_TIER = 3;
+export const PUZZLES_PER_TIER = 10;
+export const PUZZLES_PER_SIZE = PUZZLES_PER_TIER * 4;
+export const TOTAL_CATALOG_COUNT = PUZZLES_PER_SIZE * 3;
 
 const TIER_NAMES: Record<DifficultyId, string[]> = {
-  beginner: ['İlk Ufuk', 'Açık Avlu', 'Sıralı Kuleler'],
-  easy: ['Sabah Çizgisi', 'Dengeli Blok', 'Köşe Bakışı'],
-  medium: ['Çapraz Gölge', 'İç Avlu', 'Şehir Eşiği'],
-  hard: ['Dar Perspektif', 'Gizli Katlar', 'Derin Eksen'],
-  expert: ['Sessiz Siluet', 'Keskin Hat', 'Büyük Kesişim'],
-  master: ['Büyük Metropol', 'Usta Perspektif', 'Karanlık Ufuk'],
+  beginner: [
+    'İlk Ufuk', 'Açık Avlu', 'Sıralı Kuleler', 'Sakin Sokak', 'Doğu Cephesi',
+    'Alçak Teras', 'Taş Köşe', 'Güneşli Blok', 'Yalın Hat', 'Sabah Meydanı',
+  ],
+  easy: [
+    'Sabah Çizgisi', 'Dengeli Blok', 'Köşe Bakışı', 'İkili Siluet', 'Yatay Eksen',
+    'Orta Avlu', 'Kuzey Kanadı', 'Pencere Dizisi', 'Aydınlık Koridor', 'Hafif Kademe',
+  ],
+  medium: [
+    'Çapraz Gölge', 'İç Avlu', 'Şehir Eşiği', 'Kemer Altı', 'Yüksek Sokak',
+    'Gölge Hattı', 'Simetri Aksı', 'İkiz Kuleler', 'Köşe Kesişimi', 'Akşam Silueti',
+  ],
+  hard: [
+    'Dar Perspektif', 'Gizli Katlar', 'Derin Eksen', 'Yüksek Duvar', 'Sıkışık Vadi',
+    'Saklı Kule', 'Ters Bakış', 'Keskin Açı', 'Kademeli Gölge', 'Zorlu Düğüm',
+  ],
+  expert: [
+    'Sessiz Siluet', 'Keskin Hat', 'Büyük Kesişim', 'Yalıtılmış Aks', 'İnce Denge',
+    'Soğuk Cephe', 'Kör Koridor', 'Uzak Çizgi', 'Yalnız Zirve', 'Usta Eşiği',
+  ],
+  master: [
+    'Büyük Metropol', 'Usta Perspektif', 'Karanlık Ufuk', 'Kule Labirenti', 'Çelik Kesişim',
+    'Sonsuz Siluet', 'Gece Ekseni', 'Altın Oran', 'Yüksek Şato', 'Başyapıt Hat',
+  ],
 };
 
 function makeSeed(size: BoardSize, diffIdx: number, slot: number): number {
   return (size * 100003 + diffIdx * 7919 + slot * 1237 + 4242) >>> 0;
 }
 
+function buildTier(size: BoardSize, difficulty: DifficultyId): PuzzleDefinition[] {
+  const key = `${size}-${difficulty}`;
+  const hit = tierCache.get(key);
+  if (hit) return hit;
+
+  const diffs = DIFFICULTIES_BY_SIZE[size];
+  const dIdx = Math.max(0, diffs.indexOf(difficulty));
+  const names = TIER_NAMES[difficulty];
+  const tierList: PuzzleDefinition[] = [];
+
+  for (let i = 0; i < PUZZLES_PER_TIER; i++) {
+    const seed = makeSeed(size, dIdx, i);
+    const id = `cat-${size}x${size}-${difficulty}-${i + 1}`;
+    const label = names[i % names.length];
+    const puzzle = generatePuzzle({
+      size,
+      difficulty,
+      seed,
+      excludedSignatures: usedGlobalSignatures,
+      maxAttempts: size === 6 ? 16 : 26,
+      id,
+      title: `${label} #${i + 1}`,
+    });
+    usedGlobalSignatures.add(puzzle.signature);
+    tierList.push({
+      ...puzzle,
+      source: 'catalog',
+      title: label,
+      id,
+    });
+  }
+
+  tierCache.set(key, tierList);
+  return tierList;
+}
+
 /**
- * 4×4, 5×5 ve 6×6 için tüm 12 zorluk kademesinde toplam 36 doğrulanmış,
+ * 4×4, 5×5 ve 6×6 için tüm 12 zorluk kademesinde toplam 120 doğrulanmış,
  * tek çözümlü ve benzersiz bulmaca koleksiyonunu deterministik olarak üretir.
  */
 export function getCatalogPuzzles(): PuzzleDefinition[] {
   if (cachedCatalog) return cachedCatalog;
 
   const list: PuzzleDefinition[] = [];
-  const usedSignatures = new Set<string>();
   const sizes: BoardSize[] = [4, 5, 6];
-
   for (const size of sizes) {
-    const diffs = DIFFICULTIES_BY_SIZE[size];
-    diffs.forEach((difficulty, dIdx) => {
-      const names = TIER_NAMES[difficulty];
-      for (let i = 0; i < PUZZLES_PER_TIER; i++) {
-        const seed = makeSeed(size, dIdx, i);
-        const id = `cat-${size}x${size}-${difficulty}-${i + 1}`;
-        const label = names[i % names.length];
-        const puzzle = generatePuzzle({
-          size,
-          difficulty,
-          seed,
-          excludedSignatures: usedSignatures,
-          maxAttempts: size === 6 ? 20 : 32,
-          id,
-          title: `${label} #${i + 1}`,
-        });
-        usedSignatures.add(puzzle.signature);
-        list.push({
-          ...puzzle,
-          source: 'catalog',
-          title: `${label}`,
-          id,
-        });
-      }
-    });
+    for (const difficulty of DIFFICULTIES_BY_SIZE[size]) {
+      list.push(...buildTier(size, difficulty));
+    }
   }
-
   cachedCatalog = list;
   return cachedCatalog;
 }
 
 export function getCatalogByFilter(size: BoardSize, difficulty: DifficultyId): PuzzleDefinition[] {
-  return getCatalogPuzzles().filter((p) => p.size === size && p.difficulty === difficulty);
+  return buildTier(size, difficulty);
 }
 
 export function getDefaultPuzzle(): PuzzleDefinition {
-  const first = getCatalogByFilter(4, 'beginner')[0];
-  return first ?? getCatalogPuzzles()[0];
+  return getCatalogByFilter(4, 'beginner')[0];
 }
 
 export function getNextCatalogPuzzle(currentId: string): PuzzleDefinition | null {

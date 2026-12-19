@@ -95,9 +95,9 @@ test('çözücü — tek çözüm, çoklu çözüm ve çözümsüz tahtaları ay
   assert.equal(hasUniqueSolution(fullClues, 4), true);
 });
 
-test('katalogdaki 36 bulmacanın tamamı tek çözümlü, benzersiz ve ipuçları tutarlı', () => {
+test('katalogdaki 120 bulmacanın tamamı tek çözümlü, benzersiz ve ipuçları tutarlı', () => {
   const catalog = getCatalogPuzzles();
-  assert.equal(catalog.length, 36);
+  assert.equal(catalog.length, 120);
 
   const signatures = new Set<string>();
   for (const p of catalog) {

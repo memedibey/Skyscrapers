@@ -126,6 +126,7 @@ export interface PlayerPreferences {
   soundVolume: number;
   autoClearNotes: boolean;
   showSightlines: boolean;
+  showBuildingNumbers: boolean;
   tutorialSeen: boolean;
 }
 
