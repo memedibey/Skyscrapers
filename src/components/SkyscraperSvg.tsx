@@ -1,5 +1,6 @@
 import React, { useId, useMemo } from 'react';
 import {
+  type BuildingStyleId,
   MATERIAL_PALETTES,
   type MaterialPaletteId,
   mulberry32,
@@ -9,6 +10,7 @@ interface SkyscraperSvgProps {
   height: number; // 1..maxHeight
   maxHeight: number; // 4 | 5 | 6
   paletteId: MaterialPaletteId;
+  buildingStyle?: BuildingStyleId;
   seed?: number;
   showNumber?: boolean;
   showFloorSlots?: boolean;
@@ -56,7 +58,7 @@ function blendHex(a: string, b: string, t: number): string {
 /**
  * 10/10 Müze Kalitesinde Mimari Gökdelen SVG Bileşeni
  * - Değişmez altın kural: 1..maxHeight arası TÜM katlar birebir eşit dikey
- *   ölçeği paylaşır (baseY=93.5, bayTopY=7.5). Numarasız tek bakışta sayılır.
+ *   ölçeği paylaşır (baseY=94.0, bayTopY=12.5). Numarasız tek bakışta sayılır.
  * - Her yükseklik kendi özgün mimari tipolojisine sahiptir:
  *   1 kat: geniş sundurmalı & yeşillikli pavilyon
  *   2 kat: balkon korkuluklu şehir dubleksi
@@ -72,6 +74,7 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
     height,
     maxHeight,
     paletteId,
+    buildingStyle = 'classic',
     seed = 1,
     showNumber = false,
     showFloorSlots = true,
@@ -95,11 +98,11 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
     const isPopStyle = palette.pattern === 'marshmallow';
     const isStained = palette.pattern === 'stained';
 
-    // Ortak mimari şaft ızgarası — değişmez kat ölçeği!
-    const baseY = 93.5;
-    const bayTopY = 7.5;
-    const bayH = baseY - bayTopY; // 86 birim
-    const tierH = bayH / maxHeight; // 4->21.5, 5->17.2, 6->14.33
+    // Ortak mimari şaft ızgarası — değişmez kat ölçeği + görkemli ikon taç/kubbe başlığı!
+    const baseY = 95.0;
+    const bayTopY = 19.0;
+    const bayH = baseY - bayTopY; // 76.0 birim
+    const tierH = bayH / maxHeight; // 4->19.0, 5->15.2, 6->12.67
     const bodyTopY = baseY - floors * tierH;
 
     // Dengeli 3/4 kare prizma tipolojisi (ön:yan ~2.1:1 — dolgun maket hacmi!)
@@ -184,16 +187,24 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
       };
     }, [palette.pattern, seed, height, maxHeight, floors, hasSetback, isMaxTower, fx, fwBase, frX, bodyTopY, baseY, tierH]);
 
-    // Rafine ışık ve malzeme tonları
-    const litGlass = blendHex(tone.windowLit, '#FFF6CC', 0.52);
-    const darkGlass = blendHex(tone.windowDark, tone.stroke, 0.24);
-    const slabGroove = blendHex(tone.stroke, '#070503', 0.48);
-    const slabLip = blendHex(tone.highlight, '#FFFFFF', 0.46);
-    const frontLight = blendHex(tone.fill, tone.highlight, 0.24);
-    const frontShade = blendHex(tone.fillMid, tone.edge, 0.22);
+    // Rafine ışık ve malzeme tonları (vitray ve koyu temalarda camlar canlı parlar!)
+    const litGlass = isLightBoard
+      ? blendHex(tone.windowLit, '#FFE599', 0.44)
+      : blendHex(tone.windowLit, '#FFF8D6', 0.62);
+    const darkGlass = isStained
+      ? blendHex(tone.highlight, tone.fill, 0.34)
+      : isLightBoard
+      ? blendHex(tone.edge, '#26303D', 0.36)
+      : blendHex(tone.fillMid, tone.highlight, 0.16);
+    const slabGroove = isLightBoard
+      ? blendHex(tone.stroke, '#100B06', 0.38)
+      : blendHex(tone.stroke, tone.edge, 0.42);
+    const slabLip = blendHex(tone.highlight, '#FFFFFF', 0.56);
+    const frontLight = blendHex(tone.fill, tone.highlight, 0.34);
+    const frontShade = blendHex(tone.fillMid, tone.edge, 0.16);
     const accentTrim = isMaxTower
-      ? blendHex(litGlass, '#FFE299', 0.5)
-      : blendHex(tone.highlight, '#FFFFFF', 0.28);
+      ? blendHex(litGlass, '#FFE299', 0.55)
+      : blendHex(tone.highlight, '#FFFFFF', 0.34);
 
     // İsteğe bağlı çatı numarası kontrastı
     const numLum = relativeLum(blendHex(tone.highlight, tone.fill, 0.45));
@@ -266,8 +277,34 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
       const winH = Math.max(2.9, tierH - winPadTop - winPadBot);
       const isObsBand = isMaxTower && isTop && floors >= 5;
 
+      // Zeminden göğe doğal ton geçişi: aynı rengin içinde zemin dengeli, üst kat aydınlık!
+      const floorRatio = floors > 1 ? f / (floors - 1) : 0.65;
+      const shadeOpacity = floorRatio < 0.45 ? (0.45 - floorRatio) * (isLightBoard ? 0.18 : 0.1) : 0;
+      const lightOpacity = floorRatio > 0.45 ? (floorRatio - 0.45) * 0.24 : 0;
+
       return (
         <g key={f}>
+          {/* Zemin katta tok ağırlık, üst katlarda güneş açıklığı */}
+          {shadeOpacity > 0 && (
+            <rect
+              x={rowFx}
+              y={yTop}
+              width={rowFw}
+              height={tierH}
+              fill="#120B05"
+              opacity={shadeOpacity.toFixed(3)}
+            />
+          )}
+          {lightOpacity > 0 && (
+            <rect
+              x={rowFx}
+              y={yTop}
+              width={rowFw}
+              height={tierH}
+              fill="#FFF7E2"
+              opacity={lightOpacity.toFixed(3)}
+            />
+          )}
           {/* Alternatif kat ritmi: gözün kat sayısını zahmetsizce yakalamasını sağlar */}
           {f % 2 === 1 && (
             <rect
@@ -276,7 +313,7 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
               width={rowFw}
               height={tierH}
               fill="#000000"
-              opacity="0.065"
+              opacity="0.055"
             />
           )}
 
@@ -339,15 +376,25 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
                 stroke={slabGroove}
                 strokeWidth="0.65"
               />
-              {/* İçten sızan sıcak gözlem katı ışığı */}
+              {/* İçten sızan sıcak gözlem katı ışığı (6/6 ayrımını hızlandırır) */}
               <rect
-                x={rowFx + 2.7}
-                y={yTop + tierH * 0.5}
-                width={rowFw - 5.4}
-                height={tierH * 0.26}
+                x={rowFx + 2.6}
+                y={yTop + tierH * 0.46}
+                width={rowFw - 5.2}
+                height={tierH * 0.31}
                 rx="0.5"
                 fill={`url(#${glowGradId})`}
-                opacity="0.82"
+                opacity="0.94"
+              />
+              {/* Alt altın gözlem halkası */}
+              <line
+                x1={rowFx + 2.4}
+                y1={yTop + tierH * 0.82}
+                x2={rowFx + rowFw - 2.4}
+                y2={yTop + tierH * 0.82}
+                stroke="#FFE89E"
+                strokeWidth="0.65"
+                opacity="0.72"
               />
               {/* İnce panoramik düşey cam kayıtları */}
               {[0.25, 0.5, 0.75].map((t) => (
@@ -376,53 +423,94 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
               const isPortal =
                 isLobby &&
                 ((cols === 3 && c === 1) || (cols === 4 && (c === 1 || c === 2)));
-              const rxVal = isPopStyle ? 2.1 : isPortal ? 1.8 : 0.7;
+              const rxVal = isPopStyle ? 2.1 : isPortal ? 1.8 : buildingStyle === 'paris' ? 1.2 : 0.7;
+              const isArchedWin =
+                buildingStyle === 'istanbul' ||
+                buildingStyle === 'russia' ||
+                buildingStyle === 'london' ||
+                (buildingStyle === 'newyork' && isPortal) ||
+                (buildingStyle === 'paris' && (isLobby || isTop));
+              const archPath = (x: number, y: number, w: number, h: number) => {
+                const mid = x + w / 2;
+                const shoulder = y + Math.min(h * 0.42, w * 0.56);
+                if (buildingStyle === 'istanbul' || buildingStyle === 'london') {
+                  // Sivri Osmanlı / Gotik lanset kemeri
+                  return `M ${x},${y + h} V ${shoulder} Q ${x},${y + h * 0.06} ${mid},${y} Q ${x + w},${y + h * 0.06} ${x + w},${shoulder} V ${y + h} Z`;
+                }
+                if (buildingStyle === 'russia') {
+                  // Moskova kokoşnik / soğan uçlu kemer
+                  return `M ${x},${y + h} V ${shoulder} Q ${x},${y + h * 0.14} ${mid - w * 0.12},${y + h * 0.06} Q ${mid},${y - 0.15} ${mid + w * 0.12},${y + h * 0.06} Q ${x + w},${y + h * 0.14} ${x + w},${shoulder} V ${y + h} Z`;
+                }
+                // Yuvarlak Fransız / Manhattan kemeri
+                return `M ${x},${y + h} V ${shoulder} A ${w / 2},${Math.max(1.2, shoulder - y)} 0 0 1 ${x + w},${shoulder} V ${y + h} Z`;
+              };
 
               return (
                 <g key={c}>
                   {/* Gömülü pencere nişi */}
-                  <rect
-                    x={wx - 0.45}
-                    y={wy - 0.35}
-                    width={winW + 0.9}
-                    height={winH + 0.7}
-                    rx={rxVal + 0.25}
-                    fill={slabGroove}
-                    opacity="0.54"
-                  />
+                  {isArchedWin ? (
+                    <path
+                      d={archPath(wx - 0.45, wy - 0.35, winW + 0.9, winH + 0.7)}
+                      fill={slabGroove}
+                      opacity={isLightBoard ? '0.68' : '0.54'}
+                    />
+                  ) : (
+                    <rect
+                      x={wx - 0.45}
+                      y={wy - 0.35}
+                      width={winW + 0.9}
+                      height={winH + 0.7}
+                      rx={rxVal + 0.25}
+                      fill={slabGroove}
+                      opacity={isLightBoard ? '0.68' : '0.54'}
+                    />
+                  )}
 
                   {/* Cam yüzeyi */}
-                  <rect
-                    x={wx}
-                    y={wy}
-                    width={winW}
-                    height={winH}
-                    rx={rxVal}
-                    fill={isLit ? `url(#${glowGradId})` : darkGlass}
-                    opacity={isLit ? 0.98 : 0.76}
-                  />
+                  {isArchedWin ? (
+                    <path
+                      d={archPath(wx, wy, winW, winH)}
+                      fill={isLit ? `url(#${glowGradId})` : darkGlass}
+                      opacity={isLit ? 0.99 : isLightBoard ? 0.86 : 0.78}
+                    />
+                  ) : (
+                    <rect
+                      x={wx}
+                      y={wy}
+                      width={winW}
+                      height={winH}
+                      rx={rxVal}
+                      fill={isLit ? `url(#${glowGradId})` : darkGlass}
+                      opacity={isLit ? 0.99 : isLightBoard ? 0.86 : 0.78}
+                    />
+                  )}
 
-                  {/* Vitray kurşun şeritleri / klasik orta pencere kaydı */}
-                  {isStained && (
+                  {/* Vitray / Paris Fransız pencere / Çin kafes / Londra Gotik kayıtı */}
+                  {(isStained ||
+                    buildingStyle === 'paris' ||
+                    buildingStyle === 'china' ||
+                    buildingStyle === 'london') && (
                     <>
                       <line
                         x1={wx + winW / 2}
-                        y1={wy}
+                        y1={wy + (isArchedWin ? 1.0 : 0)}
                         x2={wx + winW / 2}
                         y2={wy + winH}
-                        stroke={slabGroove}
-                        strokeWidth="0.5"
-                        opacity="0.62"
+                        stroke={buildingStyle === 'china' ? '#7D1E18' : slabGroove}
+                        strokeWidth={buildingStyle === 'paris' || buildingStyle === 'china' ? '0.44' : '0.5'}
+                        opacity={buildingStyle === 'china' ? '0.72' : '0.56'}
                       />
-                      <line
-                        x1={wx}
-                        y1={wy + winH * 0.42}
-                        x2={wx + winW}
-                        y2={wy + winH * 0.42}
-                        stroke={slabGroove}
-                        strokeWidth="0.45"
-                        opacity="0.5"
-                      />
+                      {(isStained || buildingStyle === 'china') && (
+                        <line
+                          x1={wx}
+                          y1={wy + winH * 0.44}
+                          x2={wx + winW}
+                          y2={wy + winH * 0.44}
+                          stroke={buildingStyle === 'china' ? '#7D1E18' : slabGroove}
+                          strokeWidth="0.45"
+                          opacity={buildingStyle === 'china' ? '0.68' : '0.5'}
+                        />
+                      )}
                     </>
                   )}
 
@@ -443,6 +531,65 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
                       stroke={slabLip}
                       strokeWidth="0.6"
                       opacity="0.5"
+                    />
+                  )}
+
+                  {/* Paris Haussmann: zarif ferforje Juliet balkonu */}
+                  {buildingStyle === 'paris' && !isLobby && (
+                    <g opacity="0.88">
+                      <line
+                        x1={wx - 0.8}
+                        y1={wy + winH - 1.5}
+                        x2={wx + winW + 0.8}
+                        y2={wy + winH - 1.5}
+                        stroke="#1E2026"
+                        strokeWidth="0.58"
+                      />
+                      <line
+                        x1={wx - 0.8}
+                        y1={wy + winH + 0.15}
+                        x2={wx + winW + 0.8}
+                        y2={wy + winH + 0.15}
+                        stroke="#1E2026"
+                        strokeWidth="0.52"
+                      />
+                      {[0.2, 0.5, 0.8].map((t) => (
+                        <line
+                          key={t}
+                          x1={wx + winW * t}
+                          y1={wy + winH - 1.5}
+                          x2={wx + winW * t}
+                          y2={wy + winH + 0.15}
+                          stroke="#1E2026"
+                          strokeWidth="0.38"
+                        />
+                      ))}
+                    </g>
+                  )}
+
+                  {/* New York Art-Deco: pencereler arası dikey pirinç pilastr çizgisi */}
+                  {buildingStyle === 'newyork' && c < cols - 1 && (
+                    <line
+                      x1={wx + winW + bayGap / 2}
+                      y1={yTop + 0.6}
+                      x2={wx + winW + bayGap / 2}
+                      y2={yBot - 0.6}
+                      stroke={blendHex(tone.highlight, '#F5D487', 0.45)}
+                      strokeWidth="0.72"
+                      opacity="0.58"
+                    />
+                  )}
+
+                  {/* Dubai Burj: pencereler arası parlak alüminyum-cam dikey kanatçıklar */}
+                  {buildingStyle === 'dubai' && c < cols - 1 && (
+                    <line
+                      x1={wx + winW + bayGap / 2}
+                      y1={yTop + 0.2}
+                      x2={wx + winW + bayGap / 2}
+                      y2={yBot - 0.2}
+                      stroke={blendHex('#C9F0FF', '#FFFFFF', 0.42)}
+                      strokeWidth="0.82"
+                      opacity="0.62"
                     />
                   )}
                 </g>
@@ -492,10 +639,36 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
                 y1={yBot + 0.55}
                 x2={rowFx + rowFw}
                 y2={yBot + 0.55}
-                stroke={slabLip}
-                strokeWidth="0.72"
-                opacity="0.72"
+                stroke={buildingStyle === 'china' ? '#E3B45A' : slabLip}
+                strokeWidth={buildingStyle === 'china' ? '0.9' : '0.72'}
+                opacity={buildingStyle === 'china' ? '0.88' : '0.72'}
               />
+              {/* Çin Pagoda: her katta minik kırmızı lake saçak şeridi */}
+              {buildingStyle === 'china' && (
+                <line
+                  x1={rowFx - 1.1}
+                  y1={yBot - 0.2}
+                  x2={rowFx + rowFw + 1.1}
+                  y2={yBot - 0.2}
+                  stroke="#B8352A"
+                  strokeWidth="1.35"
+                  strokeLinecap="round"
+                  opacity="0.92"
+                />
+              )}
+              {/* Rusya: ince altın kokoşnik kat çizgisi */}
+              {buildingStyle === 'russia' && (
+                <line
+                  x1={rowFx + 1}
+                  y1={yBot - 0.9}
+                  x2={rowFx + rowFw - 1}
+                  y2={yBot - 0.9}
+                  stroke="#F0CC6F"
+                  strokeWidth="0.58"
+                  strokeDasharray="2.2 1.8"
+                  opacity="0.68"
+                />
+              )}
             </g>
           )}
         </g>
@@ -534,7 +707,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
           </linearGradient>
 
           <linearGradient id={emberGradId} x1="0%" y1="100%" x2="0%" y2="0%">
-            <stop offset="0%" stopColor="#FF7B29" stopOpacity="0.46" />
+            <stop offset="0%" stopColor="#FF9642" stopOpacity="0.68" />
+            <stop offset="55%" stopColor="#FF6B24" stopOpacity="0.28" />
             <stop offset="100%" stopColor="#FF7B29" stopOpacity="0" />
           </linearGradient>
 
@@ -677,14 +851,31 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
             [0.14, 0.44],
             [0.56, 0.86],
           ];
+          const floorRatio = floors > 1 ? f / (floors - 1) : 0.65;
+          const sideShade = floorRatio < 0.45 ? (0.45 - floorRatio) * 0.2 : 0;
+          const sideLight = floorRatio > 0.45 ? (floorRatio - 0.45) * 0.16 : 0;
           return (
             <g key={f}>
+              {sideShade > 0 && (
+                <polygon
+                  points={`${frX},${yTop} ${brX},${yTop - depthY} ${brX},${yBot - depthY} ${frX},${yBot}`}
+                  fill="#0D0804"
+                  opacity={sideShade.toFixed(3)}
+                />
+              )}
+              {sideLight > 0 && (
+                <polygon
+                  points={`${frX},${yTop} ${brX},${yTop - depthY} ${brX},${yBot - depthY} ${frX},${yBot}`}
+                  fill="#FFF7E2"
+                  opacity={sideLight.toFixed(3)}
+                />
+              )}
               {/* Alternatif kat ritmi sağ yan cephede de kesintisiz devam eder */}
               {f % 2 === 1 && (
                 <polygon
                   points={`${frX},${yTop} ${brX},${yTop - depthY} ${brX},${yBot - depthY} ${frX},${yBot}`}
                   fill="#000000"
-                  opacity="0.08"
+                  opacity="0.065"
                 />
               )}
               {f > 0 && (
@@ -790,9 +981,9 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
             <>
               <rect
                 x={fx}
-                y={baseY - Math.min(mainBodyH, tierH * 1.4)}
+                y={baseY - Math.min(mainBodyH, tierH * 1.95)}
                 width={fwBase}
-                height={Math.min(mainBodyH, tierH * 1.4)}
+                height={Math.min(mainBodyH, tierH * 1.95)}
                 fill={`url(#${emberGradId})`}
               />
               {textureData.ashlarLines.map((ln, i) => (
@@ -825,17 +1016,29 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
           strokeLinejoin="round"
         />
 
-        {/* 1 katlı pavilyon: zarif dışa taşan çatı saçağı */}
+        {/* 1 katlı pavilyon: zarif dışa taşan çatı saçağı ve ince parapet ışığı */}
         {floors === 1 && (
-          <line
-            x1={fx - 2.2}
-            y1={bodyTopY + 0.5}
-            x2={frX + 2.2}
-            y2={bodyTopY + 0.5}
-            stroke={slabGroove}
-            strokeWidth="1.25"
-            strokeLinecap="round"
-          />
+          <g>
+            <line
+              x1={fx - 2.2}
+              y1={bodyTopY + 0.5}
+              x2={frX + 2.2}
+              y2={bodyTopY + 0.5}
+              stroke={slabGroove}
+              strokeWidth="1.25"
+              strokeLinecap="round"
+            />
+            <line
+              x1={fx - 1.6}
+              y1={bodyTopY - 0.5}
+              x2={frX + 1.6}
+              y2={bodyTopY - 0.5}
+              stroke={slabLip}
+              strokeWidth="0.65"
+              strokeLinecap="round"
+              opacity="0.72"
+            />
+          </g>
         )}
 
         {/* Setback omuz parapet çizgisi (yüzen yeşil noktalar kaldırıldı — temiz mimari omuz!) */}
@@ -945,75 +1148,723 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
           </g>
         )}
 
-        {/* 6) Zirve Mimari Taç & Fener — Gerçek 3B izometrik kademeli taç + zarif tepe feneri */}
-        {isMaxTower ? (() => {
-          const cInset = topFw * 0.22;
-          const cFx = topFx + cInset;
-          const cFw = topFw - cInset * 2;
-          const cFrX = cFx + cFw;
-          const cDx = topDepthX * 0.56;
-          const cDy = Math.min(2.0, topDepthY * 0.54);
-          const cBotY = bodyTopY - topDepthY * 0.34;
-          const cTopY = Math.max(3.6, cBotY - 2.2);
-          const cBackY = Math.max(2.1, cTopY - cDy);
-          const spireX = cFx + cFw * 0.5 + cDx * 0.45;
-          return (
-            <g>
-              {/* Taç sağ yan gölgeli cephe */}
-              <polygon
-                points={`${cFrX},${cTopY} ${cFrX + cDx},${cBackY} ${cFrX + cDx},${cBotY - cDy} ${cFrX},${cBotY}`}
-                fill={`url(#${sideGradId})`}
-                stroke={tone.stroke}
-                strokeWidth="0.55"
-                strokeLinejoin="round"
-              />
-              {/* Taç ön cephe */}
-              <rect
-                x={cFx}
-                y={cTopY}
-                width={cFw}
-                height={Math.max(1.5, cBotY - cTopY)}
-                rx="0.4"
-                fill={accentTrim}
-                stroke={tone.stroke}
-                strokeWidth="0.58"
-              />
-              {/* Taç üst izometrik tablası */}
-              <polygon
-                points={`${cFx},${cTopY} ${cFx + cDx},${cBackY} ${cFrX + cDx},${cBackY} ${cFrX},${cTopY}`}
-                fill={blendHex(tone.highlight, '#FFFFFF', 0.42)}
-                stroke={tone.stroke}
-                strokeWidth="0.55"
-                strokeLinejoin="round"
-              />
-              {/* İnce kademeli spire & sıcak işaret feneri */}
-              <line
-                x1={spireX}
-                y1={cBackY + cDy * 0.42}
-                x2={spireX}
-                y2={1.7}
-                stroke={tone.stroke}
-                strokeWidth="0.95"
-                strokeLinecap="round"
-              />
-              <circle
-                cx={spireX}
-                cy={1.7}
-                r="1.45"
-                fill="#FFEFA0"
-                opacity="0.34"
-              />
-              <circle
-                cx={spireX}
-                cy={1.7}
-                r="0.8"
-                fill="#FFF7C8"
-                stroke={tone.stroke}
-                strokeWidth="0.35"
-              />
-            </g>
-          );
-        })() : (
+        {/* 6) Mimari Stil Taç / Çatı Sistemi */}
+        {buildingStyle === 'newyork' ? (
+          (() => {
+            // New York Art-Deco: Chrysler kademeli güneş kemeri + Empire State sivri kulesi
+            const archBaseY = bodyTopY - (hasSetback ? topDepthY : depthY) * 0.14;
+            const cx = topFx + topFw * 0.5;
+            const rOuter = topFw * (isMaxTower ? 0.44 : 0.36);
+            const rMid = rOuter * 0.68;
+            // Üst kenardan (y=0) asla taşmayacak & ok ucu ters dönmeyecek şekilde görkemli Chrysler yüksekliği
+            const minArchPeakY = isMaxTower ? 7.4 : 4.0;
+            const archH = Math.min(rOuter * 0.72, Math.max(3.2, archBaseY - minArchPeakY));
+            const midH = archH * 0.66;
+            const archPeakY = archBaseY - archH;
+            const spireBaseY = Math.min(archBaseY - 1.4, archPeakY + 0.7);
+            const spireTipY = 1.4;
+            const crownColor = blendHex(tone.highlight, '#F5D68A', 0.48);
+            const crownDark = blendHex(tone.edge, tone.stroke, 0.38);
+            return (
+              <g>
+                {floors >= 2 && (
+                  <>
+                    <path
+                      d={`M ${cx - rOuter},${archBaseY} A ${rOuter},${archH} 0 0 1 ${cx + rOuter},${archBaseY} Z`}
+                      fill={crownColor}
+                      stroke={tone.stroke}
+                      strokeWidth="0.65"
+                    />
+                    <path
+                      d={`M ${cx - rMid},${archBaseY - 0.4} A ${rMid},${midH} 0 0 1 ${cx + rMid},${archBaseY - 0.4} Z`}
+                      fill={crownDark}
+                      stroke={litGlass}
+                      strokeWidth="0.5"
+                      opacity="0.88"
+                    />
+                    {/* Chrysler kemer pencere ışıkları */}
+                    {[-0.5, 0, 0.5].map((off) => (
+                      <line
+                        key={off}
+                        x1={cx + rOuter * off * 0.85}
+                        y1={archBaseY - 0.3}
+                        x2={cx + rOuter * off * 0.48}
+                        y2={archBaseY - archH * 0.72}
+                        stroke="#FFF4CC"
+                        strokeWidth="0.58"
+                        opacity="0.82"
+                      />
+                    ))}
+                  </>
+                )}
+                {isMaxTower && (
+                  <>
+                    <polygon
+                      points={`${cx - 2.3},${spireBaseY} ${cx + 2.3},${spireBaseY} ${cx},${spireTipY}`}
+                      fill={crownColor}
+                      stroke={tone.stroke}
+                      strokeWidth="0.55"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx={cx} cy={spireTipY + 0.1} r="1.2" fill="#FFEFA0" opacity="0.48" />
+                    <circle cx={cx} cy={spireTipY + 0.1} r="0.62" fill="#FFF7C8" />
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'paris' ? (
+          (() => {
+            // Paris Haussmann: Eğimli çinko Mansard çatı + ışıklı tavan arası pencereleri + Eyfel esintili tepe kulesi
+            const eaveY = bodyTopY + 0.25;
+            const capH = Math.min(7.2, Math.max(4.4, tierH * 0.48));
+            const capTopY = Math.max(9.0, eaveY - capH);
+            const backCapTopY = Math.max(4.2, capTopY - topDepthY * 0.72);
+            const inset = 3.2;
+            const zincFront = isLightBoard ? '#4B5B6E' : '#3C4D63';
+            const zincSide = isLightBoard ? '#313E4D' : '#263242';
+            const roofX1 = topFx + inset;
+            const roofX2 = topFrX - inset;
+            const spireX = topFx + topFw * 0.5 + topDepthX * 0.2;
+            return (
+              <g>
+                {/* Mansard yan çinko eğim */}
+                <polygon
+                  points={`${topFrX},${eaveY} ${topBrX},${eaveY - topDepthY} ${topBrX - inset * 0.8},${backCapTopY} ${roofX2},${capTopY}`}
+                  fill={zincSide}
+                  stroke="#1C242E"
+                  strokeWidth="0.55"
+                  strokeLinejoin="round"
+                />
+                {/* Mansard ön çinko eğim */}
+                <polygon
+                  points={`${topFx - 0.6},${eaveY} ${topFrX + 0.6},${eaveY} ${roofX2},${capTopY} ${roofX1},${capTopY}`}
+                  fill={zincFront}
+                  stroke="#1C242E"
+                  strokeWidth="0.6"
+                  strokeLinejoin="round"
+                />
+                {/* Çinko çatı üst çizgisi ve dikişleri */}
+                <line
+                  x1={roofX1}
+                  y1={capTopY}
+                  x2={roofX2}
+                  y2={capTopY}
+                  stroke="#B8CBE0"
+                  strokeWidth="0.6"
+                  opacity="0.78"
+                />
+                {/* Çatı katı küçük ışıklı dormer pencereler */}
+                {[0.28, 0.5, 0.72].slice(0, topFw < 40 ? 2 : 3).map((t) => (
+                  <rect
+                    key={t}
+                    x={topFx + topFw * t - 1.5}
+                    y={capTopY + capH * 0.34}
+                    width="3"
+                    height={Math.max(1.5, capH * 0.44)}
+                    rx="0.8"
+                    fill={litGlass}
+                    stroke="#1C242E"
+                    strokeWidth="0.4"
+                    opacity="0.9"
+                  />
+                ))}
+                {/* Zirve kulede zarif Eyfel-esintili kafes tepe */}
+                {isMaxTower && (
+                  <>
+                    <path
+                      d={`M ${spireX - 4.0},${capTopY} Q ${spireX - 0.8},${(capTopY + 1.4) / 2} ${spireX},1.4 Q ${spireX + 0.8},${(capTopY + 1.4) / 2} ${spireX + 4.0},${capTopY}`}
+                      fill="none"
+                      stroke="#EBD18A"
+                      strokeWidth="0.9"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={spireX - 2.1}
+                      y1={(capTopY + 1.6) / 2 + 0.6}
+                      x2={spireX + 2.1}
+                      y2={(capTopY + 1.6) / 2 + 0.6}
+                      stroke="#EBD18A"
+                      strokeWidth="0.55"
+                    />
+                    <circle cx={spireX} cy={1.4} r="0.85" fill="#FFF4B8" />
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'istanbul' ? (
+          (() => {
+            // İstanbul Kubbeli: Zarif dilimli kubbe ve altın alem
+            const baseRoofY = bodyTopY + 0.2;
+            const cx = topFx + topFw * 0.5 + (hasSetback ? topDepthX : depthX) * 0.1;
+            const domeRx = topFw * (isMaxTower ? 0.39 : 0.32);
+            const drumH = isMaxTower ? 2.6 : 1.9;
+            const domeBaseY = baseRoofY - drumH;
+            // Genişletilmiş bayTopY=19 başlığıyla görkemli Osmanlı kubbesi + altın alem
+            const maxRyBySpace = Math.max(4.4, (domeBaseY - (isMaxTower ? 5.6 : 3.2)) / 0.8);
+            const domeRy = Math.min(isMaxTower ? 13.5 : 8.5, maxRyBySpace);
+            const domePeakY = domeBaseY - domeRy * 0.78;
+            const domeFill = isMaxTower
+              ? blendHex('#22808D', tone.highlight, 0.26)
+              : blendHex(tone.fillMid, tone.highlight, 0.38);
+            const alemTopY = Math.max(1.4, domePeakY - 3.6);
+            return (
+              <g>
+                {floors >= 2 && (
+                  <>
+                    {/* Kubbe kasnağı */}
+                    <rect
+                      x={cx - domeRx * 0.94}
+                      y={domeBaseY}
+                      width={domeRx * 1.88}
+                      height={drumH + 0.45}
+                      rx="0.4"
+                      fill={blendHex(tone.highlight, '#FFFFFF', 0.24)}
+                      stroke={tone.stroke}
+                      strokeWidth="0.52"
+                    />
+                    {/* Kubbe gövdesi */}
+                    <path
+                      d={`M ${cx - domeRx},${domeBaseY} C ${cx - domeRx},${domeBaseY - domeRy * 1.05} ${cx + domeRx},${domeBaseY - domeRy * 1.05} ${cx + domeRx},${domeBaseY} Z`}
+                      fill={domeFill}
+                      stroke={tone.stroke}
+                      strokeWidth="0.62"
+                    />
+                    {/* Kubbe dilim kaburgaları */}
+                    {[-0.45, 0, 0.45].map((off) => (
+                      <path
+                        key={off}
+                        d={`M ${cx + domeRx * off},${domeBaseY} Q ${cx + domeRx * off * 0.45},${domeBaseY - domeRy * 0.65} ${cx},${domePeakY}`}
+                        fill="none"
+                        stroke="#FFF4CC"
+                        strokeWidth="0.48"
+                        opacity="0.5"
+                      />
+                    ))}
+                    {/* Sol-üst kubbe ışık parlaması */}
+                    <ellipse
+                      cx={cx - domeRx * 0.34}
+                      cy={domeBaseY - domeRy * 0.42}
+                      rx={domeRx * 0.18}
+                      ry={domeRy * 0.16}
+                      fill="#FFFFFF"
+                      opacity="0.34"
+                    />
+                    {/* Altın alem (finial) */}
+                    {isMaxTower && (
+                      <>
+                        <line
+                          x1={cx}
+                          y1={domePeakY + 0.15}
+                          x2={cx}
+                          y2={alemTopY}
+                          stroke="#F2CF6B"
+                          strokeWidth="0.88"
+                          strokeLinecap="round"
+                        />
+                        <circle cx={cx} cy={alemTopY + 0.9} r="0.88" fill="#F2CF6B" />
+                        <circle cx={cx} cy={alemTopY} r="0.55" fill="#FFF7C8" />
+                      </>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'china' ? (
+          (() => {
+            // Çin Pagoda: Geniş yukarı kıvrık kırmızı lake çatılar + altın kiremit sırtı + baoding alemi
+            const eaveY = bodyTopY + 0.5;
+            const overhang = floors === 1 ? 7.0 : 8.6;
+            const roofH = isMaxTower ? 7.8 : Math.min(8.4, Math.max(5.0, tierH * 0.55));
+            const ridgeY = Math.max(8.8, eaveY - roofH);
+            const roofLeft = Math.max(1.4, topFx - overhang);
+            const roofRight = Math.min(98.6, topFrX + overhang + (hasSetback ? topDepthX * 0.2 : depthX * 0.24));
+            const cx = (roofLeft + roofRight) / 2;
+            const upperHalfW = topFw * 0.36;
+            const upperEaveY = Math.max(6.8, ridgeY - 1.2);
+            const upperTopY = Math.max(3.6, upperEaveY - 4.0);
+            return (
+              <g>
+                {/* Ana geniş yukarı kıvrık kırmızı lake pagoda çatısı */}
+                <path
+                  d={`M ${roofLeft},${eaveY - 2.9} Q ${topFx + topFw * 0.14},${eaveY + 0.2} ${cx - topFw * 0.24},${ridgeY} L ${cx + topFw * 0.24},${ridgeY} Q ${topFrX - topFw * 0.04},${eaveY + 0.2} ${roofRight},${eaveY - 3.1} L ${roofRight - 2.0},${eaveY + 0.5} Q ${cx},${eaveY + 1.15} ${roofLeft + 2.0},${eaveY + 0.5} Z`}
+                  fill="#C43528"
+                  stroke="#4C100B"
+                  strokeWidth="0.7"
+                  strokeLinejoin="round"
+                />
+                {/* Altın kiremit nervürleri */}
+                {[-0.6, -0.3, 0, 0.3, 0.6].map((off) => (
+                  <line
+                    key={off}
+                    x1={cx + (topFw * 0.2) * off}
+                    y1={ridgeY + 0.25}
+                    x2={cx + ((roofRight - roofLeft) * 0.42) * off}
+                    y2={eaveY - 0.1}
+                    stroke="#F4C960"
+                    strokeWidth="0.48"
+                    opacity="0.58"
+                  />
+                ))}
+                {/* Altın kıvrık saçak ve ejderha kuyruğu uçları */}
+                <path
+                  d={`M ${roofLeft},${eaveY - 2.9} Q ${topFx + 1},${eaveY - 0.2} ${cx - topFw * 0.24},${ridgeY} L ${cx + topFw * 0.24},${ridgeY} Q ${topFrX + 1},${eaveY - 0.2} ${roofRight},${eaveY - 3.1}`}
+                  fill="none"
+                  stroke="#F7D473"
+                  strokeWidth="0.92"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx={roofLeft} cy={eaveY - 3.0} r="1.05" fill="#F7D473" stroke="#5A160E" strokeWidth="0.35" />
+                <circle cx={roofRight} cy={eaveY - 3.2} r="1.05" fill="#F7D473" stroke="#5A160E" strokeWidth="0.35" />
+                {/* Üst minyatür kırmızı pagoda katı + ikinci kıvrık çatı + altın baoding alemi */}
+                {isMaxTower && (
+                  <>
+                    <rect
+                      x={cx - upperHalfW * 0.56}
+                      y={upperEaveY - 0.4}
+                      width={upperHalfW * 1.12}
+                      height={Math.max(1.2, ridgeY - upperEaveY + 1.0)}
+                      fill="#9E241C"
+                      stroke="#4C100B"
+                      strokeWidth="0.45"
+                    />
+                    <path
+                      d={`M ${cx - upperHalfW - 3.6},${upperEaveY - 1.6} Q ${cx - upperHalfW * 0.3},${upperEaveY + 0.5} ${cx},${upperTopY} Q ${cx + upperHalfW * 0.3},${upperEaveY + 0.5} ${cx + upperHalfW + 3.6},${upperEaveY - 1.6} Z`}
+                      fill="#B82F23"
+                      stroke="#4C100B"
+                      strokeWidth="0.58"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={`M ${cx - upperHalfW - 3.6},${upperEaveY - 1.6} Q ${cx},${upperTopY - 0.15} ${cx + upperHalfW + 3.6},${upperEaveY - 1.6}`}
+                      fill="none"
+                      stroke="#F7D473"
+                      strokeWidth="0.65"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={cx}
+                      y1={upperTopY + 0.15}
+                      x2={cx}
+                      y2={1.2}
+                      stroke="#F7D473"
+                      strokeWidth="1.05"
+                      strokeLinecap="round"
+                    />
+                    <circle cx={cx} cy={2.1} r="1.1" fill="#F7D473" stroke="#5A160E" strokeWidth="0.32" />
+                    <circle cx={cx} cy={1.2} r="0.65" fill="#FFF8D2" />
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'russia' ? (
+          (() => {
+            // Rusya (Aziz Vasil): Beyaz taş kasnak üstünde dolgun, spiral şeritli soğan kubbe + altın alem
+            const baseRoofY = bodyTopY + 0.25;
+            const cx = topFx + topFw * 0.5 + (hasSetback ? topDepthX : depthX) * 0.08;
+            const drumH = isMaxTower ? 3.1 : 2.3;
+            const neckY = baseRoofY - drumH;
+            const bulbRx = topFw * (isMaxTower ? 0.42 : 0.35);
+            const bulbH = isMaxTower
+              ? Math.min(12.2, Math.max(8.2, neckY - 3.5))
+              : Math.min(10.6, Math.max(6.2, neckY - 2.6));
+            const tipY = Math.max(2.6, neckY - bulbH);
+            const domeMain = isMaxTower
+              ? '#D43832'
+              : floors % 2 === 0
+              ? '#247E96'
+              : '#318F7A';
+            const stripeA = isMaxTower ? '#F8D46B' : '#F4CF6C';
+            const stripeB = isMaxTower ? '#36B0A4' : '#E2594C';
+            const spireTop = Math.max(1.2, tipY - 1.6);
+            return (
+              <g>
+                {floors >= 2 && (
+                  <>
+                    {/* Beyaz taş kokoşnik kasnağı + kemerli minik nişler */}
+                    <rect
+                      x={cx - bulbRx * 0.68}
+                      y={neckY}
+                      width={bulbRx * 1.36}
+                      height={drumH + 0.5}
+                      rx="0.4"
+                      fill="#FAF4E8"
+                      stroke="#4E3829"
+                      strokeWidth="0.6"
+                    />
+                    {[-0.36, 0, 0.36].map((off) => (
+                      <line
+                        key={off}
+                        x1={cx + bulbRx * off}
+                        y1={neckY + 0.45}
+                        x2={cx + bulbRx * off}
+                        y2={baseRoofY - 0.15}
+                        stroke="#4E3829"
+                        strokeWidth="0.45"
+                        opacity="0.55"
+                      />
+                    ))}
+                    {/* Heybetli soğan kubbe silueti */}
+                    <path
+                      d={`M ${cx - bulbRx * 0.62},${neckY + 0.1} C ${cx - bulbRx * 1.48},${neckY - bulbH * 0.22} ${cx - bulbRx * 1.05},${neckY - bulbH * 0.78} ${cx},${tipY} C ${cx + bulbRx * 1.05},${neckY - bulbH * 0.78} ${cx + bulbRx * 1.48},${neckY - bulbH * 0.22} ${cx + bulbRx * 0.62},${neckY + 0.1} Z`}
+                      fill={domeMain}
+                      stroke="#341612"
+                      strokeWidth="0.72"
+                      strokeLinejoin="round"
+                    />
+                    {/* Belirgin Aziz Vasil spiral altın & kontrast şeritleri */}
+                    <path
+                      d={`M ${cx - bulbRx * 0.54},${neckY} C ${cx - bulbRx * 0.42},${neckY - bulbH * 0.52} ${cx - bulbRx * 0.04},${neckY - bulbH * 0.76} ${cx},${tipY}`}
+                      fill="none"
+                      stroke={stripeA}
+                      strokeWidth="1.35"
+                      strokeLinecap="round"
+                      opacity="0.96"
+                    />
+                    <path
+                      d={`M ${cx - bulbRx * 0.02},${neckY} C ${cx + bulbRx * 0.34},${neckY - bulbH * 0.42} ${cx + bulbRx * 0.28},${neckY - bulbH * 0.78} ${cx},${tipY}`}
+                      fill="none"
+                      stroke={stripeB}
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                      opacity="0.94"
+                    />
+                    <path
+                      d={`M ${cx + bulbRx * 0.42},${neckY} C ${cx + bulbRx * 0.86},${neckY - bulbH * 0.34} ${cx + bulbRx * 0.48},${neckY - bulbH * 0.76} ${cx},${tipY}`}
+                      fill="none"
+                      stroke={stripeA}
+                      strokeWidth="1.05"
+                      strokeLinecap="round"
+                      opacity="0.88"
+                    />
+                    <ellipse
+                      cx={cx - bulbRx * 0.38}
+                      cy={neckY - bulbH * 0.38}
+                      rx={bulbRx * 0.18}
+                      ry={bulbH * 0.15}
+                      fill="#FFFFFF"
+                      opacity="0.36"
+                    />
+                    {/* Altın yıldız / haç alem */}
+                    {isMaxTower && (
+                      <>
+                        <line
+                          x1={cx}
+                          y1={tipY + 0.15}
+                          x2={cx}
+                          y2={spireTop}
+                          stroke="#F8D46B"
+                          strokeWidth="1.0"
+                          strokeLinecap="round"
+                        />
+                        <circle cx={cx} cy={spireTop + 0.15} r="1.3" fill="#FFF0A8" opacity="0.58" />
+                        <circle cx={cx} cy={spireTop + 0.15} r="0.72" fill="#F8D46B" />
+                      </>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'dubai' ? (
+          (() => {
+            // Dubai Burj Khalifa: Üç kademeli sivrilen gümüş-turkuaz cam kule + göğe uzanan ince anten
+            const baseY0 = bodyTopY + 0.25;
+            const cx = topFx + topFw * 0.5 + (hasSetback ? topDepthX : depthX) * 0.08;
+            const glassFront = '#9EE2F5';
+            const glassSide = '#347EA0';
+            const t1W = topFw * 0.42;
+            const t2W = topFw * 0.26;
+            const t3W = topFw * 0.13;
+            const t1Top = Math.max(10.2, baseY0 - (isMaxTower ? 6.6 : 4.8));
+            const t2Top = Math.max(5.6, t1Top - (isMaxTower ? 4.8 : 3.4));
+            const needleTop = isMaxTower ? 1.4 : Math.max(3.0, t2Top - 2.8);
+            return (
+              <g>
+                {floors >= 2 && (
+                  <>
+                    {/* Kademe 1 */}
+                    <rect
+                      x={cx - t1W}
+                      y={t1Top}
+                      width={t1W}
+                      height={baseY0 - t1Top}
+                      fill={glassFront}
+                      stroke="#1B485E"
+                      strokeWidth="0.58"
+                    />
+                    <rect
+                      x={cx}
+                      y={t1Top}
+                      width={t1W}
+                      height={baseY0 - t1Top}
+                      fill={glassSide}
+                      stroke="#1B485E"
+                      strokeWidth="0.58"
+                    />
+                    {/* Kademe 2 */}
+                    <rect
+                      x={cx - t2W}
+                      y={t2Top}
+                      width={t2W}
+                      height={t1Top - t2Top}
+                      fill="#C6F2FD"
+                      stroke="#1B485E"
+                      strokeWidth="0.52"
+                    />
+                    <rect
+                      x={cx}
+                      y={t2Top}
+                      width={t2W}
+                      height={t1Top - t2Top}
+                      fill="#4393B8"
+                      stroke="#1B485E"
+                      strokeWidth="0.52"
+                    />
+                    {/* İnce sivrilen gümüş-titanyum tepe ve anten */}
+                    <polygon
+                      points={`${cx - t3W},${t2Top} ${cx + t3W},${t2Top} ${cx},${needleTop}`}
+                      fill="#EDFAFF"
+                      stroke="#255A73"
+                      strokeWidth="0.48"
+                    />
+                    <line
+                      x1={cx}
+                      y1={baseY0}
+                      x2={cx}
+                      y2={needleTop}
+                      stroke="#FFFFFF"
+                      strokeWidth="0.72"
+                      opacity="0.88"
+                    />
+                    {isMaxTower && (
+                      <>
+                        <circle cx={cx} cy={needleTop + 0.15} r="1.4" fill="#B5F2FF" opacity="0.6" />
+                        <circle cx={cx} cy={needleTop + 0.15} r="0.66" fill="#FFFFFF" />
+                      </>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : buildingStyle === 'london' ? (
+          (() => {
+            // Londra Big Ben: Altın çerçeveli ışıklı saat kadranı + dik Gotik arduvaz-yeşil çan çatısı ve altın kulecikler
+            const eaveY = bodyTopY + 0.3;
+            const cx = topFx + topFw * 0.5 + (hasSetback ? topDepthX : depthX) * 0.06;
+            const halfW = topFw * 0.46;
+            const roofH = isMaxTower
+              ? Math.min(14.5, Math.max(10.2, eaveY - 3.6))
+              : Math.min(11.6, Math.max(7.4, eaveY - 2.8));
+            const roofTipY = Math.max(3.2, eaveY - roofH);
+            const dialCx = topFx + topFw * 0.5;
+            const dialY = bodyTopY + tierH * 0.5;
+            const dialR = Math.min(6.0, Math.max(3.7, tierH * 0.44), topFw * 0.23);
+            return (
+              <g>
+                {/* Üst katın merkezinde altın kare çerçeveli, ışıklı dev Big Ben saat kadranı */}
+                {floors >= 2 && (
+                  <g>
+                    <rect
+                      x={dialCx - dialR - 1.5}
+                      y={dialY - dialR - 1.5}
+                      width={(dialR + 1.5) * 2}
+                      height={(dialR + 1.5) * 2}
+                      rx="1.0"
+                      fill="#C69334"
+                      stroke="#3E2A0B"
+                      strokeWidth="0.62"
+                    />
+                    <circle
+                      cx={dialCx}
+                      cy={dialY}
+                      r={dialR + 0.4}
+                      fill="#F0C867"
+                      stroke="#4E340E"
+                      strokeWidth="0.52"
+                    />
+                    <circle
+                      cx={dialCx}
+                      cy={dialY}
+                      r={dialR}
+                      fill="#FFF8DC"
+                      stroke="#6B4D1D"
+                      strokeWidth="0.45"
+                    />
+                    {/* 12-3-6-9 saat işaretleri */}
+                    {[
+                      [0, -0.78],
+                      [0.78, 0],
+                      [0, 0.78],
+                      [-0.78, 0],
+                    ].map(([dx, dy], idx) => (
+                      <circle
+                        key={idx}
+                        cx={dialCx + dialR * dx}
+                        cy={dialY + dialR * dy}
+                        r="0.48"
+                        fill="#3B2B14"
+                      />
+                    ))}
+                    {/* Belirgin akrep & yelkovan (10:10) */}
+                    <line
+                      x1={dialCx}
+                      y1={dialY}
+                      x2={dialCx - dialR * 0.46}
+                      y2={dialY - dialR * 0.34}
+                      stroke="#14181E"
+                      strokeWidth="0.88"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={dialCx}
+                      y1={dialY}
+                      x2={dialCx + dialR * 0.6}
+                      y2={dialY - dialR * 0.46}
+                      stroke="#14181E"
+                      strokeWidth="0.68"
+                      strokeLinecap="round"
+                    />
+                    <circle cx={dialCx} cy={dialY} r="0.62" fill="#14181E" />
+                  </g>
+                )}
+                {/* Dik Gotik piramit çan çatısı + yatay bakır kuşaklar + köşe altın kulecikleri */}
+                {floors >= 2 && (
+                  <>
+                    {/* Altın saçak bandı */}
+                    <rect
+                      x={cx - halfW - 1.2}
+                      y={eaveY - 0.9}
+                      width={(halfW + 1.2) * 2}
+                      height={1.35}
+                      rx="0.3"
+                      fill="#E5BE62"
+                      stroke="#463010"
+                      strokeWidth="0.48"
+                    />
+                    <polygon
+                      points={`${cx - halfW},${eaveY - 0.5} ${cx},${roofTipY} ${cx + halfW},${eaveY - 0.5}`}
+                      fill="#355860"
+                      stroke="#142226"
+                      strokeWidth="0.68"
+                      strokeLinejoin="round"
+                    />
+                    <polygon
+                      points={`${cx},${roofTipY} ${cx + halfW},${eaveY - 0.5} ${cx + halfW * 0.14},${eaveY - 0.5}`}
+                      fill="#20373D"
+                      opacity="0.78"
+                    />
+                    {/* Yatay altın Gotik çatı şeridi */}
+                    <line
+                      x1={cx - halfW * 0.56}
+                      y1={(eaveY + roofTipY) * 0.52}
+                      x2={cx + halfW * 0.56}
+                      y2={(eaveY + roofTipY) * 0.52}
+                      stroke="#E9C770"
+                      strokeWidth="0.58"
+                      opacity="0.82"
+                    />
+                    {/* Köşe Gotik altın sivri kulecikler */}
+                    <polygon
+                      points={`${cx - halfW - 1.8},${eaveY} ${cx - halfW + 1.3},${eaveY} ${cx - halfW - 0.25},${Math.max(3.6, eaveY - 5.2)}`}
+                      fill="#EFC764"
+                      stroke="#4B330F"
+                      strokeWidth="0.46"
+                    />
+                    <polygon
+                      points={`${cx + halfW - 1.3},${eaveY} ${cx + halfW + 1.8},${eaveY} ${cx + halfW + 0.25},${Math.max(3.6, eaveY - 5.2)}`}
+                      fill="#EFC764"
+                      stroke="#4B330F"
+                      strokeWidth="0.46"
+                    />
+                    {isMaxTower && (
+                      <>
+                        <line
+                          x1={cx}
+                          y1={roofTipY + 0.15}
+                          x2={cx}
+                          y2={1.2}
+                          stroke="#F6D473"
+                          strokeWidth="1.0"
+                          strokeLinecap="round"
+                        />
+                        <circle cx={cx} cy={1.3} r="0.92" fill="#FFF7C8" />
+                      </>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })()
+        ) : isMaxTower ? (
+          (() => {
+            const cInset = topFw * 0.22;
+            const cFx = topFx + cInset;
+            const cFw = topFw - cInset * 2;
+            const cFrX = cFx + cFw;
+            const cDx = topDepthX * 0.56;
+            const cDy = Math.min(2.0, topDepthY * 0.54);
+            const cBotY = bodyTopY - topDepthY * 0.32;
+            const cTopY = Math.max(6.2, cBotY - 3.0);
+            const cBackY = Math.max(4.2, cTopY - cDy);
+            const spireX = cFx + cFw * 0.5 + cDx * 0.45;
+            return (
+              <g>
+                {/* Taç sağ yan gölgeli cephe */}
+                <polygon
+                  points={`${cFrX},${cTopY} ${cFrX + cDx},${cBackY} ${cFrX + cDx},${cBotY - cDy} ${cFrX},${cBotY}`}
+                  fill={`url(#${sideGradId})`}
+                  stroke={tone.stroke}
+                  strokeWidth="0.55"
+                  strokeLinejoin="round"
+                />
+                {/* Taç ön cephe */}
+                <rect
+                  x={cFx}
+                  y={cTopY}
+                  width={cFw}
+                  height={Math.max(1.5, cBotY - cTopY)}
+                  rx="0.4"
+                  fill={accentTrim}
+                  stroke={tone.stroke}
+                  strokeWidth="0.58"
+                />
+                {/* Taç üst izometrik tablası */}
+                <polygon
+                  points={`${cFx},${cTopY} ${cFx + cDx},${cBackY} ${cFrX + cDx},${cBackY} ${cFrX},${cTopY}`}
+                  fill={blendHex(tone.highlight, '#FFFFFF', 0.42)}
+                  stroke={tone.stroke}
+                  strokeWidth="0.55"
+                  strokeLinejoin="round"
+                />
+                {/* İnce kademeli spire & sıcak işaret feneri */}
+                <line
+                  x1={spireX}
+                  y1={cBackY + cDy * 0.42}
+                  x2={spireX}
+                  y2={1.7}
+                  stroke={tone.stroke}
+                  strokeWidth="0.95"
+                  strokeLinecap="round"
+                />
+                <circle cx={spireX} cy={1.7} r="1.45" fill="#FFEFA0" opacity="0.34" />
+                <circle
+                  cx={spireX}
+                  cy={1.7}
+                  r="0.8"
+                  fill="#FFF7C8"
+                  stroke={tone.stroke}
+                  strokeWidth="0.35"
+                />
+              </g>
+            );
+          })()
+        ) : (
           floors >= 3 && (
             <polygon
               points={`${topFx + topFw * 0.22},${bodyTopY - (hasSetback ? topDepthY : depthY) * 0.25} ${

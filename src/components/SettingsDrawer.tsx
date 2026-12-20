@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Volume2, VolumeX, X } from 'lucide-react';
 import { SOUND_PROFILE_LABELS, SOUND_PROFILE_ORDER } from '../core/audio';
 import {
+  BUILDING_STYLE_ORDER,
+  BUILDING_STYLES,
+  type BuildingStyleId,
   MATERIAL_PALETTE_ORDER,
   MATERIAL_PALETTES,
   type MaterialPaletteId,
@@ -68,6 +71,41 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         <div className="flex-1 overflow-x-hidden overflow-y-auto studio-scroll p-5 space-y-6">
+          {/* Mimari Bina Stili (4 farklı dünya mimarisi) */}
+          <section className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold">
+                Bina Mimarisi ({BUILDING_STYLE_ORDER.length})
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: theme.studioTextMuted }}>
+                Tüm tahta, raf ve örnek şehir seçtiğiniz mimari stile dönüşür.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {BUILDING_STYLE_ORDER.map((sid: BuildingStyleId) => {
+                const st = BUILDING_STYLES[sid];
+                const active = (preferences.buildingStyle ?? 'classic') === sid;
+                return (
+                  <button
+                    key={sid}
+                    type="button"
+                    onClick={() => onUpdatePrefs({ buildingStyle: sid })}
+                    className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl text-left transition-transform active:scale-95"
+                    style={{
+                      backgroundColor: active ? theme.semantic.hintBg : theme.panelSurface,
+                      border: `1.5px solid ${active ? theme.semantic.hintBorder : theme.panelBorder}`,
+                    }}
+                  >
+                    <span className="text-xs font-bold">{st.label}</span>
+                    <span className="text-[11px]" style={{ color: theme.studioTextMuted }}>
+                      {st.city}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           {/* Malzeme Koleksiyonu (Uyum matrisiyle tema + ses birlikte değişir) */}
           <section className="space-y-2.5">
             <div>

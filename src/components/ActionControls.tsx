@@ -6,11 +6,12 @@ import {
   Eye,
   Lightbulb,
   Pencil,
+  Pin,
   Redo2,
   RotateCcw,
   Undo2,
 } from 'lucide-react';
-import type { MaterialPaletteId, StudioThemeTokens } from '../core/themes';
+import type { BuildingStyleId, MaterialPaletteId, StudioThemeTokens } from '../core/themes';
 import type { BoardSize } from '../game/types';
 import { SkyscraperSvg } from './SkyscraperSvg';
 
@@ -21,6 +22,7 @@ interface ModeSwitchProps {
   toolMode: PlacementToolMode;
   compact?: boolean;
   iconOnly?: boolean;
+  inline?: boolean;
   onChangeMode: (mode: PlacementToolMode) => void;
 }
 
@@ -30,6 +32,7 @@ export const ModeSwitch: React.FC<ModeSwitchProps> = ({
   toolMode,
   compact = false,
   iconOnly = false,
+  inline = false,
   onChangeMode,
 }) => {
   const items: { id: PlacementToolMode; label: string; icon: React.ReactNode }[] = [
@@ -41,7 +44,7 @@ export const ModeSwitch: React.FC<ModeSwitchProps> = ({
   return (
     <div
       data-mode-switch="true"
-      className="grid grid-cols-3 gap-1 p-1 rounded-xl w-full"
+      className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${inline ? 'w-auto shrink-0' : 'w-full'}`}
       style={{
         backgroundColor: theme.panelWell,
         border: `1px solid ${theme.panelBorder}`,
@@ -101,76 +104,149 @@ export const ModeSwitch: React.FC<ModeSwitchProps> = ({
   );
 };
 
+interface BrushLockToggleProps {
+  theme: StudioThemeTokens;
+  locked: boolean;
+  compact?: boolean;
+  onToggle: () => void;
+}
+
+/** İsteğe bağlı seri yerleştirme kilidi (kapalıyken: seç → yerleştir → el boşa çıkar) */
+export const BrushLockToggle: React.FC<BrushLockToggleProps> = ({
+  theme,
+  locked,
+  compact = false,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    aria-pressed={locked}
+    aria-label={locked ? 'Seri yerleştirmeyi kapat (tek seferlik moda dön)' : 'Seri yerleştirmeyi aç (çoklu boyama)'}
+    title={
+      locked
+        ? 'Seri mod açık: Aynı katı birden çok hücreye bırakır (Esc / sağ tık bırakır)'
+        : 'Seri mod kapalı: Tek tıkla yerleştirir ve eli boşa çıkarır (Shift basılı tutarak çoklu boyayabilirsiniz)'
+    }
+    className={`inline-flex items-center justify-center gap-1 rounded-lg font-semibold transition-all duration-150 active:scale-95 whitespace-nowrap ${
+      compact ? 'h-6 px-1.5 text-[10px]' : 'h-6 px-2 text-[10.5px]'
+    }`}
+    style={{
+      backgroundColor: locked ? theme.semantic.hintBg : 'transparent',
+      color: locked ? theme.semantic.hintText : theme.studioTextMuted,
+      border: `1px solid ${locked ? theme.semantic.hintBorder : theme.panelBorder}`,
+    }}
+  >
+    <Pin className={`w-3 h-3 shrink-0 transition-transform ${locked ? 'rotate-0' : '-rotate-45 opacity-75'}`} />
+    <span>{locked ? 'Seri' : 'Tekli'}</span>
+  </button>
+);
+
 interface HeightRackProps {
   size: BoardSize;
   theme: StudioThemeTokens;
   paletteId: MaterialPaletteId;
+  buildingStyle?: BuildingStyleId;
   noteMode: boolean;
   activeHeight: number | null;
+  draggingHeight?: number | null;
   counts: number[];
   orientation: 'vertical' | 'horizontal';
+  columns?: 1 | 2;
+  heights?: number[];
+  largePreview?: boolean;
+  slimStack?: boolean;
   compact?: boolean;
   onPickHeight: (h: number) => void;
+  onPointerDownHeight?: (h: number, e: React.PointerEvent<HTMLButtonElement>) => void;
 }
 
 /**
- * Bina seçim tepsisi — yerleştirme araçlarından tamamen ayrı, sergileme yuvalı mimari raf.
- * Her gökdelen ortak taban çizgisinde yükselerek 1 → N şehir silueti oluşturur.
+ * Bina seçim tepsisi — iç içe kutucuksuz, açık sergileme raflı mimari tepsi.
+ * Tahtanın iki yanında simetrik kanatlar veya alt yatay sıra olarak çalışır;
+ * tıklayarak yerleştirilebilir ya da doğrudan sürüklenip yuvaya bırakılabilir.
  */
 export const HeightRack: React.FC<HeightRackProps> = ({
   size,
   theme,
   paletteId,
+  buildingStyle = 'classic',
   noteMode,
   activeHeight,
+  draggingHeight = null,
   counts,
   orientation,
+  columns = 2,
+  heights,
+  largePreview = false,
+  slimStack = false,
   compact = false,
   onPickHeight,
+  onPointerDownHeight,
 }) => {
   const isVertical = orientation === 'vertical';
+  const list = heights ?? Array.from({ length: size }, (_, idx) => idx + 1);
 
   return (
     <div
       className={
         isVertical
-          ? compact
+          ? columns === 1
+            ? slimStack
+              ? 'flex flex-col gap-1'
+              : 'flex flex-col gap-1.5'
+            : compact
             ? 'grid grid-cols-2 gap-1.5'
             : 'grid grid-cols-2 gap-2.5'
           : 'grid w-full gap-1.5 sm:gap-2'
       }
-      style={!isVertical ? { gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` } : undefined}
+      style={!isVertical ? { gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` } : undefined}
     >
-      {Array.from({ length: size }, (_, idx) => {
-        const h = idx + 1;
+      {list.map((h) => {
         const used = counts[h] ?? 0;
         const remaining = Math.max(0, size - used);
         const exhausted = used >= size;
         const isActive = activeHeight === h;
+        const isBeingDragged = draggingHeight === h;
 
         return (
           <button
             key={h}
             type="button"
             aria-label={`${h} katlı bina${noteMode ? ' notu' : ''} seç (${remaining} kaldı)`}
+            aria-pressed={isActive}
+            data-height-btn={h}
+            onPointerDown={(e) => {
+              if (e.button === 0 && onPointerDownHeight) {
+                onPointerDownHeight(h, e);
+              }
+            }}
             onClick={() => onPickHeight(h)}
-            className={`group relative flex flex-col items-center justify-end rounded-2xl transition-all duration-150 active:scale-[0.96] hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 ${
+            className={`group relative flex flex-col items-center justify-end rounded-2xl transition-all duration-150 select-none cursor-grab active:cursor-grabbing active:scale-[0.96] hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 ${
               isVertical
-                ? compact
-                  ? 'p-1 min-h-[58px]'
-                  : 'p-2 min-h-[90px]'
+                ? largePreview
+                  ? 'px-1.5 pt-2 pb-1.5 min-h-[96px] xl:min-h-[110px]'
+                  : slimStack
+                  ? size === 6
+                    ? 'px-1 pt-1 pb-1 min-h-[62px]'
+                    : size === 5
+                    ? 'px-1 pt-1.5 pb-1 min-h-[70px]'
+                    : 'px-1 pt-1.5 pb-1 min-h-[78px]'
+                  : compact
+                  ? 'px-1 pt-1.5 pb-1 min-h-[60px]'
+                  : 'px-1.5 pt-2 pb-1.5 min-h-[92px]'
                 : compact
-                ? 'p-1.5 min-h-[76px]'
-                : 'p-2 min-h-[92px]'
-            } ${exhausted && !noteMode ? 'opacity-45' : ''}`}
+                ? 'px-1 pt-1.5 pb-1 min-h-[74px]'
+                : 'px-1.5 pt-2 pb-1.5 min-h-[90px]'
+            } ${isBeingDragged ? 'opacity-35 scale-[0.95]' : exhausted && !noteMode ? 'opacity-45' : ''}`}
             style={{
               background: isActive
                 ? theme.isDark
-                  ? `linear-gradient(180deg, rgba(232,194,102,0.16) 0%, rgba(0,0,0,0.42) 100%)`
-                  : `linear-gradient(180deg, rgba(232,194,102,0.28) 0%, rgba(255,255,255,0.96) 100%)`
+                  ? `linear-gradient(180deg, rgba(232,194,102,0.20) 0%, rgba(0,0,0,0.26) 100%)`
+                  : `linear-gradient(180deg, rgba(232,194,102,0.26) 0%, rgba(255,255,255,0.92) 100%)`
                 : theme.isDark
-                ? 'linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(255,255,255,0.04) 100%)'
-                : 'linear-gradient(180deg, rgba(48,34,18,0.05) 0%, rgba(255,255,255,0.90) 100%)',
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(0,0,0,0.22) 100%)'
+                : 'linear-gradient(180deg, rgba(255,255,255,0.52) 0%, rgba(48,34,18,0.06) 100%)',
               border: `1.5px solid ${
                 isActive
                   ? theme.sliderFrom
@@ -179,10 +255,10 @@ export const HeightRack: React.FC<HeightRackProps> = ({
                   : theme.panelBorder
               }`,
               boxShadow: isActive
-                ? `0 0 14px -3px ${theme.sliderFrom}77, inset 0 1px 4px rgba(0,0,0,0.15)`
+                ? `0 0 14px -3px ${theme.sliderFrom}77, inset 0 1px 0 rgba(255,255,255,0.18)`
                 : theme.isDark
-                ? 'inset 0 3px 10px rgba(0,0,0,0.58), 0 1px 0 rgba(255,255,255,0.06)'
-                : 'inset 0 1px 4px rgba(48,34,18,0.08), 0 1px 0 rgba(255,255,255,0.95)',
+                ? 'inset 0 1px 0 rgba(255,255,255,0.05)'
+                : 'inset 0 1px 0 rgba(255,255,255,0.85)',
             }}
           >
             {exhausted && !noteMode && (
@@ -192,32 +268,45 @@ export const HeightRack: React.FC<HeightRackProps> = ({
                 style={{ color: theme.semantic.successIcon }}
               />
             )}
+            {/* Açık raf sergilemesi: iç içe küçük kutu yok, bina doğrudan ahşap/keçe kaidede durur */}
             <div
-              className={`flex items-center justify-center rounded-xl overflow-hidden ${
-                compact && isVertical
-                  ? 'w-10 h-10'
-                  : compact
+              className={`relative flex items-end justify-center transition-transform duration-150 group-hover:-translate-y-0.5 ${
+                largePreview && isVertical
+                  ? 'w-[70px] h-[70px] xl:w-[80px] xl:h-[80px]'
+                  : slimStack && isVertical
+                  ? size === 6
+                    ? 'w-[46px] h-[46px]'
+                    : size === 5
+                    ? 'w-[52px] h-[52px]'
+                    : 'w-[58px] h-[58px]'
+                  : compact && isVertical
                   ? 'w-11 h-11'
+                  : compact
+                  ? 'w-12 h-12'
                   : isVertical
-                  ? 'w-14 h-14'
-                  : 'w-12 h-12 sm:w-14 sm:h-14'
+                  ? 'w-[60px] h-[60px]'
+                  : 'w-14 h-14 sm:w-[60px] sm:h-[60px]'
               }`}
-              style={{
-                backgroundColor: theme.socketBg,
-                border: `1px solid ${theme.socketBorder}`,
-                boxShadow: theme.isDark
-                  ? 'inset 0 2px 6px rgba(0,0,0,0.55)'
-                  : 'inset 0 1px 3px rgba(56,42,24,0.12)',
-              }}
             >
               <SkyscraperSvg
                 height={h}
                 maxHeight={size}
                 paletteId={paletteId}
+                buildingStyle={buildingStyle}
                 seed={h * 19}
                 showNumber={false}
                 showFloorSlots
                 isLightBoard={!theme.isDark}
+              />
+              {/* İnce raf taban gölgesi / kaide çizgisi */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-1.5 bottom-[2px] h-[2px] rounded-full"
+                style={{
+                  backgroundColor: theme.isDark
+                    ? 'rgba(255,240,210,0.22)'
+                    : 'rgba(56,38,20,0.20)',
+                }}
               />
             </div>
             <div
@@ -259,7 +348,7 @@ interface ActionBarProps {
   theme: StudioThemeTokens;
   canUndo: boolean;
   canRedo: boolean;
-  layout: 'column' | 'row' | 'strip';
+  layout: 'column' | 'row' | 'strip' | 'dock';
   hintTierNext: number;
   onUndo: () => void;
   onRedo: () => void;
@@ -292,6 +381,97 @@ export const ActionBar: React.FC<ActionBarProps> = ({
     color: theme.studioTextPrimary,
     border: `1px solid ${theme.panelBorder}`,
   };
+
+  if (layout === 'dock') {
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={!canUndo}
+          aria-label="Geri al"
+          title="Geri al (Ctrl+Z)"
+          className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition-transform active:scale-95"
+          style={baseBtnStyle}
+        >
+          <Undo2 className="w-3.5 h-3.5" />
+          <span className="hidden xl:inline">Geri</span>
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={!canRedo}
+          aria-label="Yinele"
+          title="Yinele (Ctrl+Y)"
+          className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition-transform active:scale-95"
+          style={baseBtnStyle}
+        >
+          <Redo2 className="w-3.5 h-3.5" />
+          <span className="hidden xl:inline">İleri</span>
+        </button>
+        <button
+          type="button"
+          onClick={onHint}
+          aria-label={`İpucu (${hintTierNext}. aşama)`}
+          title="Kademeli ipucu (H)"
+          className="flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-transform active:scale-95"
+          style={{
+            backgroundColor: theme.semantic.hintBg,
+            color: theme.semantic.hintText,
+            border: `1px solid ${theme.semantic.hintBorder}`,
+          }}
+        >
+          <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+          <span>İpucu ({hintTierNext}/4)</span>
+        </button>
+        <button
+          type="button"
+          onClick={onCheck}
+          aria-label="Kontrol et"
+          title="Hata kontrolü (C)"
+          className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-transform active:scale-95"
+          style={baseBtnStyle}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Kontrol</span>
+        </button>
+        <button
+          type="button"
+          onClick={onErase}
+          aria-label="Hücreyi sil"
+          title="Hücreyi sil (Backspace)"
+          className="flex items-center justify-center h-8 w-8 rounded-xl transition-transform active:scale-95"
+          style={baseBtnStyle}
+        >
+          <Eraser className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onReset}
+          aria-label="Tahtayı sıfırla"
+          title="Tahtayı sıfırla"
+          className="flex items-center justify-center h-8 w-8 rounded-xl transition-transform active:scale-95"
+          style={baseBtnStyle}
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onRevealSolution}
+          aria-label="Çözümü göster"
+          title="Çözümü göster"
+          className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-xs font-semibold opacity-85 hover:opacity-100 whitespace-nowrap transition-opacity"
+          style={{
+            color: theme.studioTextMuted,
+            border: `1px dashed ${theme.panelBorder}`,
+          }}
+        >
+          <Eye className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden xl:inline">Çözüm</span>
+        </button>
+      </div>
+    );
+  }
 
   if (isStrip) {
     return (

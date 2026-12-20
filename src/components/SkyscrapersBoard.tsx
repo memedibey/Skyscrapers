@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
 import {
+  type BuildingStyleId,
   type MaterialPaletteId,
   mulberry32,
   type StudioThemeTokens,
@@ -40,10 +41,16 @@ interface SkyscrapersBoardProps {
   isVictory: boolean;
   theme: StudioThemeTokens;
   paletteId: MaterialPaletteId;
+  buildingStyle?: BuildingStyleId;
   cellSize: number;
   clueSize: number;
-  onSelectCell: (row: number, col: number) => void;
+  onSelectCell: (row: number, col: number, shiftKey?: boolean) => void;
+  onPointerDownCell?: (row: number, col: number, e: React.PointerEvent<HTMLButtonElement>) => void;
+  onReleaseBrush?: () => void;
   onHoverClue?: (info: ClueHoverInfo | null) => void;
+  dragOriginCell?: { row: number; col: number } | null;
+  dragHoverCell?: { row: number; col: number } | null;
+  dragPreviewHeight?: number | null;
 }
 
 const VICTORY_SPARKS = [
@@ -82,10 +89,16 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
   isVictory,
   theme,
   paletteId,
+  buildingStyle = 'classic',
   cellSize,
   clueSize,
   onSelectCell,
+  onPointerDownCell,
+  onReleaseBrush,
   onHoverClue,
+  dragOriginCell = null,
+  dragHoverCell = null,
+  dragPreviewHeight = null,
 }) => {
   const [hoveredClue, setHoveredClue] = useState<{ dir: Direction; index: number } | null>(null);
   const [hoveredCell, setHoveredCell] = useState<{ row: number; col: number } | null>(null);
@@ -669,6 +682,19 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
 
                   const victoryDelayMs = (r + c) * 55;
                   const bracketColor = theme.rulerTextInside;
+                  const isDragOrigin =
+                    dragOriginCell?.row === r && dragOriginCell?.col === c;
+                  const isDragTarget =
+                    dragHoverCell?.row === r && dragHoverCell?.col === c;
+                  const showDragGhost =
+                    isDragTarget && dragPreviewHeight !== null && !isDragOrigin;
+                  const targetBorderColor = isDragTarget
+                    ? theme.sliderFrom
+                    : borderColor;
+                  const targetBorderWidth = isDragTarget ? '2.5px' : borderWidth;
+                  const targetShadow = isDragTarget
+                    ? `0 0 0 2px ${theme.sliderFrom}55, 0 0 18px -2px ${theme.sliderFrom}aa, inset 0 1px 4px rgba(0,0,0,0.12)`
+                    : glowShadow;
 
                   return (
                     <button
@@ -684,16 +710,27 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
                       }
                       onMouseEnter={() => setHoveredCell({ row: r, col: c })}
                       onMouseLeave={() => setHoveredCell(null)}
-                      onClick={() => onSelectCell(r, c)}
-                      className={`group relative z-20 flex items-center justify-center rounded-[10px] sm:rounded-[12px] overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 transition-all duration-150 ${
-                        isVictory ? 'animate-victory-piece' : ''
-                      }`}
+                      onPointerDown={(e) => {
+                        if (e.button === 0 && value > 0 && onPointerDownCell) {
+                          onPointerDownCell(r, c, e);
+                        }
+                      }}
+                      onClick={(e) => onSelectCell(r, c, e.shiftKey)}
+                      onContextMenu={(e) => {
+                        if (activeHeight !== null && onReleaseBrush) {
+                          e.preventDefault();
+                          onReleaseBrush();
+                        }
+                      }}
+                      className={`group relative z-20 flex items-center justify-center rounded-[10px] sm:rounded-[12px] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 transition-all duration-150 ${
+                        value > 0 ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${isVictory ? 'animate-victory-piece' : ''}`}
                       style={{
                         width: `${cellSize}px`,
                         height: `${cellSize}px`,
                         backgroundColor: socketBg,
-                        border: `${borderWidth} solid ${borderColor}`,
-                        boxShadow: glowShadow,
+                        border: `${targetBorderWidth} solid ${targetBorderColor}`,
+                        boxShadow: targetShadow,
                         animationDelay: isVictory ? `${victoryDelayMs}ms` : undefined,
                       }}
                     >
@@ -718,24 +755,24 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
                             {/* Dikey yan kılavuz rayları */}
                             <line
                               x1="6"
-                              y1="7.5"
+                              y1="19"
                               x2="6"
-                              y2="93.5"
+                              y2="95"
                               stroke={bracketColor}
                               strokeWidth="0.9"
                               opacity="0.45"
                             />
                             <line
                               x1="94"
-                              y1="7.5"
+                              y1="19"
                               x2="94"
-                              y2="93.5"
+                              y2="95"
                               stroke={bracketColor}
                               strokeWidth="0.9"
                               opacity="0.45"
                             />
                             {Array.from({ length: size + 1 }, (_, lvl) => {
-                              const y = 93.5 - lvl * (86 / size);
+                              const y = 95 - lvl * (76 / size);
                               const isMid = size % 2 === 0 && lvl === size / 2;
                               const isEdge = lvl === 0 || lvl === size;
                               return (
@@ -774,20 +811,21 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
                           </svg>
                         )}
 
-                      {/* Hayalet bina önizlemesi (seri yerleştirme için!) */}
-                      {showGhost && activeHeight && (
-                        <div className="pointer-events-none absolute inset-0 opacity-50 transition-opacity duration-100">
+                      {/* Hayalet bina önizlemesi (seri yerleştirme veya sürükle-bırak için!) */}
+                      {(showGhost && activeHeight) || showDragGhost ? (
+                        <div className="pointer-events-none absolute inset-0 opacity-55 transition-opacity duration-100 z-10">
                           <SkyscraperSvg
-                            height={activeHeight}
+                            height={(showDragGhost ? dragPreviewHeight : activeHeight) ?? 1}
                             maxHeight={size}
                             paletteId={paletteId}
+                            buildingStyle={buildingStyle}
                             seed={r * 11 + c * 7 + 3}
                             showNumber={showBuildingNumbers}
                             showFloorSlots
                             isLightBoard={isLightBoard}
                           />
                         </div>
-                      )}
+                      ) : null}
 
                       {isHintCell && value === 0 && activeHint?.candidates.length ? (
                         <div className="flex flex-col items-center justify-center px-1 text-center">
@@ -808,12 +846,13 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
                           key={`${key}-${value}-${justPlaced ? lastPlacedCell.seq : 0}`}
                           className={`relative w-full h-full transition-all duration-150 ${
                             justPlaced ? 'animate-settle' : ''
-                          } ${isSightBlocked ? 'opacity-30 grayscale-[0.45]' : ''}`}
+                          } ${isDragOrigin ? 'opacity-25 scale-95' : isSightBlocked ? 'opacity-30 grayscale-[0.45]' : ''}`}
                         >
                           <SkyscraperSvg
                             height={value}
                             maxHeight={size}
                             paletteId={paletteId}
+                            buildingStyle={buildingStyle}
                             seed={r * 11 + c * 7 + 3}
                             showNumber={showBuildingNumbers}
                             showFloorSlots

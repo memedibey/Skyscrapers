@@ -1,4 +1,9 @@
-import type { MaterialPaletteId, SoundProfileId, StudioThemeId } from '../core/themes';
+import type {
+  BuildingStyleId,
+  MaterialPaletteId,
+  SoundProfileId,
+  StudioThemeId,
+} from '../core/themes';
 import type {
   PlayerPreferences,
   PlayerProgress,
@@ -17,6 +22,7 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
   autoClearNotes: true,
   showSightlines: true,
   showBuildingNumbers: false,
+  buildingStyle: 'classic',
   tutorialSeen: false,
 };
 
@@ -84,6 +90,17 @@ const VALID_SOUNDS: Set<string> = new Set<SoundProfileId>([
   'brass',
 ]);
 
+const VALID_BUILDING_STYLES: Set<string> = new Set<BuildingStyleId>([
+  'classic',
+  'newyork',
+  'paris',
+  'istanbul',
+  'china',
+  'russia',
+  'dubai',
+  'london',
+]);
+
 export function loadProgress(storage?: Pick<Storage, 'getItem'>): PlayerProgress {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   if (!store) return createInitialProgress();
@@ -118,6 +135,10 @@ export function loadProgress(storage?: Pick<Storage, 'getItem'>): PlayerProgress
         typeof p.showBuildingNumbers === 'boolean'
           ? p.showBuildingNumbers
           : DEFAULT_PREFERENCES.showBuildingNumbers,
+      buildingStyle:
+        p.buildingStyle && VALID_BUILDING_STYLES.has(p.buildingStyle)
+          ? p.buildingStyle
+          : DEFAULT_PREFERENCES.buildingStyle,
       tutorialSeen: typeof p.tutorialSeen === 'boolean' ? p.tutorialSeen : false,
     };
 

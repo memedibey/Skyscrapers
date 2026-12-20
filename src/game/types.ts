@@ -1,4 +1,9 @@
-import type { MaterialPaletteId, SoundProfileId, StudioThemeId } from '../core/themes';
+import type {
+  BuildingStyleId,
+  MaterialPaletteId,
+  SoundProfileId,
+  StudioThemeId,
+} from '../core/themes';
 
 export type BoardSize = 4 | 5 | 6;
 
@@ -127,6 +132,7 @@ export interface PlayerPreferences {
   autoClearNotes: boolean;
   showSightlines: boolean;
   showBuildingNumbers: boolean;
+  buildingStyle: BuildingStyleId;
   tutorialSeen: boolean;
 }
 

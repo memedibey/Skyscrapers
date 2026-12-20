@@ -9,6 +9,7 @@ import {
   BookOpen,
   CheckCircle2,
   Grid3X3,
+  Home,
   Info,
   Lightbulb,
   Maximize2,
@@ -19,23 +20,29 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { ActionBar, HeightRack, ModeSwitch, type PlacementToolMode } from './components/ActionControls';
+import { ActionBar, BrushLockToggle, HeightRack, ModeSwitch, type PlacementToolMode } from './components/ActionControls';
+import { BrandLogo } from './components/BrandLogo';
 import { ConfirmModal, PauseModal, VictoryModal } from './components/GameModals';
 import { PuzzleCatalogModal } from './components/PuzzleCatalogModal';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { type ClueHoverInfo, SkyscrapersBoard } from './components/SkyscrapersBoard';
+import { SkyscraperSvg } from './components/SkyscraperSvg';
 import { StudioBackdrop } from './components/StudioBackdrop';
 import { TitleScreen } from './components/TitleScreen';
 import { TutorialModal } from './components/TutorialModal';
-import { audioEngine } from './core/audio';
+import { audioEngine, SOUND_PROFILE_ORDER } from './core/audio';
 import { triggerHaptic } from './core/haptics';
 import {
   applyThemeToDocument,
+  BUILDING_STYLE_ORDER,
+  type BuildingStyleId,
   MATERIAL_PALETTE_ORDER,
   MATERIAL_PALETTES,
   type MaterialPaletteId,
   type SoundProfileId,
+  STUDIO_THEME_ORDER,
   STUDIO_THEMES,
+  type StudioThemeId,
   type WeightTier,
 } from './core/themes';
 import {
@@ -115,9 +122,9 @@ function computeViewportLayout(
   let cellSize = 72;
   if (isLandscapeDock) {
     const isShortPhone = vh < 540;
-    const leftPanelW = isShortPhone ? 128 : 178;
-    const sideOverhead = leftPanelW + (isShortPhone ? 24 : 44) + fixedBoardFrame;
-    const verticalChrome = (isFullscreen ? (isShortPhone ? 102 : 108) : isShortPhone ? 120 : 126) + fixedBoardFrame;
+    const leftPanelW = isShortPhone ? 82 : 98;
+    const sideOverhead = leftPanelW + (isShortPhone ? 20 : 32) + fixedBoardFrame;
+    const verticalChrome = (isFullscreen ? (isShortPhone ? 102 : 114) : isShortPhone ? 120 : 138) + fixedBoardFrame;
     cellSize = Math.max(
       28,
       Math.min(
@@ -149,15 +156,18 @@ function computeViewportLayout(
       )
     );
   } else {
-    // Desktop 3-sütun kokpit — TAHTA EKRANIN MUTLAK HÂKİMİ!
-    const leftW = isFullscreen ? (vw >= 1440 ? 176 : 164) : vw >= 1440 ? 190 : 178;
-    const rightW = isFullscreen ? (vw >= 1440 ? 186 : 174) : vw >= 1440 ? 204 : 190;
-    const sideOverhead = leftW + rightW + (isFullscreen ? 36 : 48) + fixedBoardFrame;
-    const verticalChrome = (isFullscreen ? 114 : 118) + fixedBoardFrame;
+    // Desktop simetrik kanatlı düzen: gökdelenler alt alta ve tahtanın SAĞLI SOLLU hemen dibinde!
+    const wingW = isFullscreen ? (vw >= 1440 ? 112 : 104) : vw >= 1440 ? 118 : 108;
+    const sideOverhead = wingW * 2 + (isFullscreen ? 20 : 28) + fixedBoardFrame;
+    const verticalChrome = (isFullscreen ? 128 : 154) + fixedBoardFrame;
     cellSize = Math.max(
-      50,
+      52,
       Math.min(
-        size === 4 ? (isFullscreen ? 164 : 148) : size === 5 ? (isFullscreen ? 136 : 122) : isFullscreen ? 114 : 104,
+        size === 4
+          ? isFullscreen ? 174 : 162
+          : size === 5
+          ? isFullscreen ? 144 : 134
+          : isFullscreen ? 120 : 110,
         Math.floor((Math.min(vw, 1920) - sideOverhead) / effectiveCells),
         Math.floor((vh - verticalChrome) / effectiveCells)
       )
@@ -205,6 +215,7 @@ export default function App() {
   const [noteMode, setNoteMode] = useState(false);
   const [eraseMode, setEraseMode] = useState(false);
   const [activeHeight, setActiveHeight] = useState<number | null>(null);
+  const [brushLocked, setBrushLocked] = useState(false);
   const toolMode: PlacementToolMode = eraseMode ? 'erase' : noteMode ? 'note' : 'place';
   const [undoStack, setUndoStack] = useState<HistoryEntry[]>([]);
   const [redoStack, setRedoStack] = useState<HistoryEntry[]>([]);
@@ -222,6 +233,22 @@ export default function App() {
     seq: number;
   } | null>(null);
   const seqRef = useRef(0);
+
+  interface DragSession {
+    source: 'rack' | 'board';
+    height: number;
+    fromRow?: number;
+    fromCol?: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    active: boolean;
+    hoverCell: { row: number; col: number } | null;
+  }
+  const [dragState, setDragState] = useState<DragSession | null>(null);
+  const dragRef = useRef<DragSession | null>(null);
+  const suppressNextClickRef = useRef(false);
 
   // Modallar ve çekmeceler
   const [showTutorial, setShowTutorial] = useState(false);
@@ -382,6 +409,8 @@ export default function App() {
     setNotes(createEmptyGrid(nextPuzzle.size));
     setSelectedCell({ row: 0, col: 0 });
     setNoteMode(false);
+    setEraseMode(false);
+    setActiveHeight(null);
     setUndoStack([]);
     setRedoStack([]);
     setElapsedSeconds(0);
@@ -450,11 +479,45 @@ export default function App() {
     }));
   }, []);
 
+  const recentHarmonyKeysRef = useRef<string[]>([]);
+
   const handleCycleHarmony = useCallback(() => {
-    const idx = MATERIAL_PALETTE_ORDER.indexOf(prefs.materialPalette);
-    const nextId = MATERIAL_PALETTE_ORDER[(idx + 1) % MATERIAL_PALETTE_ORDER.length];
-    handleSelectPaletteWithHarmony(nextId);
-  }, [prefs.materialPalette, handleSelectPaletteWithHarmony]);
+    const pickOther = <T extends string>(pool: readonly T[], avoid: T): T => {
+      const candidates = pool.filter((item) => item !== avoid);
+      if (candidates.length === 0) return pool[0];
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
+
+    let nextPalette: MaterialPaletteId = prefs.materialPalette;
+    let nextTheme: StudioThemeId = prefs.studioTheme;
+    let nextStyle: BuildingStyleId = prefs.buildingStyle;
+    let nextSound: SoundProfileId = prefs.soundProfile;
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      nextPalette = pickOther(MATERIAL_PALETTE_ORDER, prefs.materialPalette);
+      nextTheme = pickOther(STUDIO_THEME_ORDER, prefs.studioTheme);
+      nextStyle = pickOther(BUILDING_STYLE_ORDER, prefs.buildingStyle);
+      nextSound = SOUND_PROFILE_ORDER[Math.floor(Math.random() * SOUND_PROFILE_ORDER.length)];
+      const key = `${nextTheme}|${nextPalette}|${nextStyle}`;
+      if (!recentHarmonyKeysRef.current.includes(key)) {
+        recentHarmonyKeysRef.current = [...recentHarmonyKeysRef.current.slice(-11), key];
+        break;
+      }
+    }
+
+    triggerHaptic('slider');
+    audioEngine.playTap(nextSound, true);
+    setProgress((prev) => ({
+      ...prev,
+      preferences: {
+        ...prev.preferences,
+        studioTheme: nextTheme,
+        materialPalette: nextPalette,
+        buildingStyle: nextStyle,
+        soundProfile: nextSound,
+      },
+    }));
+  }, [prefs.materialPalette, prefs.studioTheme, prefs.buildingStyle, prefs.soundProfile]);
 
   const handleChangeToolMode = useCallback((mode: PlacementToolMode) => {
     if (mode === 'place') {
@@ -463,9 +526,11 @@ export default function App() {
     } else if (mode === 'note') {
       setNoteMode(true);
       setEraseMode(false);
+      setActiveHeight(null);
     } else {
       setNoteMode(false);
       setEraseMode(true);
+      setActiveHeight(null);
     }
     triggerHaptic('rotate');
     audioEngine.playTap(prefs.soundProfile);
@@ -564,9 +629,194 @@ export default function App() {
     ]
   );
 
+  const handleReleaseBrush = useCallback(() => {
+    setActiveHeight(null);
+    triggerHaptic('pickup');
+  }, []);
+
+  const commitMoveOrSwap = useCallback(
+    (fromR: number, fromC: number, toR: number, toC: number) => {
+      if (screenMode !== 'playing' || validation.isSolved) return;
+      if (fromR === toR && fromC === toC) return;
+      const movingVal = grid[fromR][fromC];
+      if (movingVal === 0) return;
+      const targetVal = grid[toR][toC];
+
+      setUndoStack((prev) => [...prev.slice(-60), { grid: cloneGrid(grid), notes: cloneGrid(notes) }]);
+      setRedoStack([]);
+      const nextGrid = cloneGrid(grid);
+      const nextNotes = cloneGrid(notes);
+      nextGrid[fromR][fromC] = targetVal;
+      nextGrid[toR][toC] = movingVal;
+      nextNotes[toR][toC] = 0;
+      if (targetVal > 0) nextNotes[fromR][fromC] = 0;
+      setGrid(nextGrid);
+      setNotes(nextNotes);
+      setSelectedCell({ row: toR, col: toC });
+      setMoves((m) => m + 1);
+      setCheckedErrors((prev) => {
+        if (!prev.has(cellKey(fromR, fromC)) && !prev.has(cellKey(toR, toC))) return prev;
+        const copy = new Set(prev);
+        copy.delete(cellKey(fromR, fromC));
+        copy.delete(cellKey(toR, toC));
+        return copy;
+      });
+      setActiveHint(null);
+      setHintTierNext(1);
+      setStatusMessage(null);
+
+      seqRef.current += 1;
+      setLastPlacedCell({ row: toR, col: toC, seq: seqRef.current });
+      const nextValResult = validateGrid(nextGrid, puzzle.clues);
+      const pan = ((toC + 0.5) / puzzle.size) * 1.6 - 0.8;
+      if (nextValResult.isSolved) {
+        triggerHaptic('victory');
+        audioEngine.playVictory(prefs.soundProfile);
+        setScreenMode('gameover');
+        setShowVictoryModal(true);
+        setProgress((prev) =>
+          recordPuzzleCompletion(prev, puzzle, elapsedSeconds, moves + 1, hintsUsed)
+        );
+      } else if (nextValResult.conflicts.duplicateCells.has(cellKey(toR, toC))) {
+        triggerHaptic('invalid');
+        audioEngine.playInvalid(prefs.soundProfile);
+      } else {
+        triggerHaptic('place');
+        audioEngine.playPlace({
+          profile: prefs.soundProfile,
+          theme: prefs.studioTheme,
+          palette: prefs.materialPalette,
+          weight: getWeightForHeight(movingVal, puzzle.size),
+          pan,
+        });
+      }
+    },
+    [screenMode, validation.isSolved, grid, notes, puzzle, elapsedSeconds, moves, hintsUsed, prefs]
+  );
+
+  const startDragFromRack = useCallback(
+    (h: number, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (screenMode !== 'playing' || validation.isSolved || noteMode) return;
+      const session: DragSession = {
+        source: 'rack',
+        height: h,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        active: false,
+        hoverCell: null,
+      };
+      dragRef.current = session;
+    },
+    [screenMode, validation.isSolved, noteMode]
+  );
+
+  const startDragFromCell = useCallback(
+    (r: number, c: number, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (screenMode !== 'playing' || validation.isSolved || noteMode || eraseMode) return;
+      const val = grid[r][c];
+      if (val <= 0) return;
+      const session: DragSession = {
+        source: 'board',
+        height: val,
+        fromRow: r,
+        fromCol: c,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        active: false,
+        hoverCell: { row: r, col: c },
+      };
+      dragRef.current = session;
+    },
+    [screenMode, validation.isSolved, noteMode, eraseMode, grid]
+  );
+
+  useEffect(() => {
+    const findCellAtPoint = (clientX: number, clientY: number): { row: number; col: number } | null => {
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        if (el instanceof HTMLElement && el.dataset.cell) {
+          const [rs, cs] = el.dataset.cell.split('-');
+          const row = Number(rs);
+          const col = Number(cs);
+          if (Number.isInteger(row) && Number.isInteger(col)) return { row, col };
+        }
+      }
+      return null;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      if (!cur.active && Math.hypot(dx, dy) < 6) return;
+      const hoverCell = findCellAtPoint(e.clientX, e.clientY);
+      const next: DragSession = {
+        ...cur,
+        x: e.clientX,
+        y: e.clientY,
+        active: true,
+        hoverCell,
+      };
+      dragRef.current = next;
+      setDragState(next);
+    };
+
+    const finishDrag = (cancelled: boolean) => {
+      const cur = dragRef.current;
+      dragRef.current = null;
+      if (!cur) return;
+      if (!cur.active) {
+        setDragState(null);
+        return;
+      }
+      setDragState(null);
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 60);
+
+      if (cancelled) return;
+      if (cur.source === 'rack') {
+        if (cur.hoverCell) {
+          const { row, col } = cur.hoverCell;
+          if (eraseMode) setEraseMode(false);
+          setSelectedCell({ row, col });
+          commitValueAt(row, col, cur.height);
+          if (!brushLocked) setActiveHeight(null);
+        }
+      } else if (cur.source === 'board' && cur.fromRow !== undefined && cur.fromCol !== undefined) {
+        if (cur.hoverCell) {
+          commitMoveOrSwap(cur.fromRow, cur.fromCol, cur.hoverCell.row, cur.hoverCell.col);
+        } else {
+          // Tahta dışına bırakılan bina yumuşakça rafa geri kaldırılır
+          commitValueAt(cur.fromRow, cur.fromCol, 0);
+        }
+      }
+    };
+
+    const handlePointerUp = () => finishDrag(false);
+    const handlePointerCancel = () => finishDrag(true);
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [eraseMode, brushLocked, commitValueAt, commitMoveOrSwap]);
+
   const handleSelectCell = useCallback(
-    (r: number, c: number) => {
+    (r: number, c: number, shiftKey = false) => {
+      if (suppressNextClickRef.current) return;
       if (screenMode !== 'playing') return;
+      const wasAlreadySelected = selectedCell?.row === r && selectedCell?.col === c;
       setSelectedCell({ row: r, col: c });
       if (eraseMode) {
         if (grid[r][c] !== 0) {
@@ -598,24 +848,78 @@ export default function App() {
           return;
         }
       } else if (!noteMode && activeHeight !== null) {
-        // Kesintisiz boyama yerleşimi: seçili kat sayısı doğrudan tıklanan hücreye uygulanır
-        commitValueAt(r, c, activeHeight);
+        // Ergonomik tekli yerleşim: varsayılan olarak 1 tıkta yerleştirir ve eli boşa çıkarır.
+        // Seri mod (Pin) açıkken veya Shift basılıyken çoklu boyama sürer; tüm kopyalar bitince otomatik bırakır.
+        const valToPlace = activeHeight;
+        const usedAfter =
+          grid[r][c] === valToPlace
+            ? heightCounts[valToPlace] ?? 0
+            : (heightCounts[valToPlace] ?? 0) + 1;
+        commitValueAt(r, c, valToPlace);
+        if ((!brushLocked && !shiftKey) || usedAfter >= puzzle.size) {
+          setActiveHeight(null);
+        }
+        return;
+      } else if (!noteMode && wasAlreadySelected && grid[r][c] !== 0) {
+        // İkinci tıkla yuvadan sökme: zaten seçili dolu yuvaya tekrar tıklanınca bina rafa kalkar!
+        commitValueAt(r, c, 0);
         return;
       }
       triggerHaptic('pickup');
       audioEngine.playTap(prefs.soundProfile);
     },
-    [screenMode, eraseMode, noteMode, activeHeight, grid, notes, prefs.soundProfile, commitValueAt]
+    [
+      screenMode,
+      eraseMode,
+      noteMode,
+      activeHeight,
+      brushLocked,
+      selectedCell,
+      grid,
+      notes,
+      heightCounts,
+      puzzle.size,
+      prefs.soundProfile,
+      commitValueAt,
+    ]
   );
 
   const handlePickHeight = useCallback(
     (h: number) => {
-      setActiveHeight(h);
+      if (suppressNextClickRef.current) return;
       if (eraseMode) setEraseMode(false);
-      if (!selectedCell) return;
-      commitValueAt(selectedCell.row, selectedCell.col, h);
+      // Eldeki aynı kat yüksekliğine tekrar tıklanırsa temizce bırakılır
+      if (activeHeight === h) {
+        setActiveHeight(null);
+        triggerHaptic('pickup');
+        return;
+      }
+      if (noteMode) {
+        if (selectedCell) {
+          commitValueAt(selectedCell.row, selectedCell.col, h);
+        } else {
+          setActiveHeight(h);
+        }
+        return;
+      }
+      // Seri kilit kapalıyken: seçili hücreye hemen yerleştir ve fareyi serbest bırak!
+      if (!brushLocked && selectedCell) {
+        commitValueAt(selectedCell.row, selectedCell.col, h);
+        setActiveHeight(null);
+        return;
+      }
+      // Seçili hücre yoksa veya Seri mod açıksa parçayı ele al
+      setActiveHeight(h);
+      if (brushLocked && selectedCell) {
+        const usedAfter =
+          grid[selectedCell.row][selectedCell.col] === h
+            ? heightCounts[h] ?? 0
+            : (heightCounts[h] ?? 0) + 1;
+        commitValueAt(selectedCell.row, selectedCell.col, h);
+        if (usedAfter >= puzzle.size) setActiveHeight(null);
+      }
     },
-    [eraseMode, selectedCell, commitValueAt]
+    [eraseMode, activeHeight, noteMode, brushLocked, selectedCell, grid, heightCounts, puzzle.size, commitValueAt]
   );
 
   const handleErase = useCallback(() => {
@@ -707,6 +1011,7 @@ export default function App() {
     setNotes(createEmptyGrid(puzzle.size));
     setCheckedErrors(new Set());
     setActiveHint(null);
+    setActiveHeight(null);
     setHintTierNext(1);
     setStatusMessage('Tahta temizlendi.');
     triggerHaptic('slider');
@@ -765,6 +1070,7 @@ export default function App() {
         else if (showTutorial) setShowTutorial(false);
         else if (showCatalog) setShowCatalog(false);
         else if (showSettings) setShowSettings(false);
+        else if (activeHeight !== null) setActiveHeight(null);
         else if (screenMode === 'playing') setScreenMode('paused');
         else if (screenMode === 'paused') setScreenMode('playing');
         return;
@@ -932,11 +1238,15 @@ export default function App() {
           : noteMode
           ? 'Not modu açık'
           : activeHeight !== null
-          ? `${activeHeight} kat seçili · boş hücreye dokunarak yerleştir`
-          : 'Bina yerleştirme modu'
+          ? brushLocked
+            ? `${activeHeight} kat seri elde · bırakmak için Esc / sağ tık`
+            : `${activeHeight} kat elde · yerleştirmek için bir hücreye dokunun`
+          : brushLocked
+          ? 'Seri yerleştirme açık'
+          : 'Tekli mod · hücre seçip kat seçin'
       }`,
     };
-  }, [validation, hoveredClueInfo, activeHint, statusMessage, noteMode, eraseMode, activeHeight, layout.mode]);
+  }, [validation, hoveredClueInfo, activeHint, statusMessage, noteMode, eraseMode, activeHeight, brushLocked, layout.mode]);
 
   const totalCatalogCount = TOTAL_CATALOG_COUNT;
   const completedCatalogCount = useMemo(
@@ -989,6 +1299,22 @@ export default function App() {
           onOpenTutorial={() => setShowTutorial(true)}
           onOpenSettings={() => setShowSettings(true)}
           onCycleHarmony={handleCycleHarmony}
+          onSelectTheme={(tid: StudioThemeId) => {
+            triggerHaptic('slider');
+            audioEngine.playTap(prefs.soundProfile, true);
+            handleUpdatePrefs({ studioTheme: tid });
+          }}
+          onSelectPalette={(pid: MaterialPaletteId) => {
+            triggerHaptic('slider');
+            audioEngine.playTap(prefs.soundProfile, true);
+            handleUpdatePrefs({ materialPalette: pid });
+          }}
+          buildingStyle={prefs.buildingStyle}
+          onSelectBuildingStyle={(sid: BuildingStyleId) => {
+            triggerHaptic('slider');
+            audioEngine.playTap(prefs.soundProfile, true);
+            handleUpdatePrefs({ buildingStyle: sid });
+          }}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
         />
@@ -1081,22 +1407,54 @@ export default function App() {
             : '0 10px 26px -12px rgba(28,25,23,0.12), inset 0 1px 0 rgba(255,255,255,0.88)',
         }}
       >
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+          <button
+            type="button"
+            onClick={() => setScreenMode('title')}
+            className="flex items-center shrink-0 p-0.5 rounded-xl hover:opacity-85 transition-opacity cursor-pointer"
+            aria-label="Ana sayfaya dön"
+            title="Ana sayfaya dön"
+          >
+            <BrandLogo
+              theme={theme}
+              palette={MATERIAL_PALETTES[prefs.materialPalette] ?? MATERIAL_PALETTES.natural}
+              className="w-7 h-7 sm:w-8 sm:h-8"
+            />
+          </button>
+
+          <span
+            aria-hidden="true"
+            className="h-5 w-px shrink-0 opacity-60"
+            style={{ backgroundColor: theme.panelBorder }}
+          />
+
+          <button
+            type="button"
+            onClick={() => setScreenMode('title')}
+            aria-label="Ana sayfa"
+            title="Ana sayfaya git"
+            className="flex items-center justify-center gap-1.5 h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg text-xs font-semibold transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
+            style={{
+              backgroundColor: theme.panelWell,
+              border: `1px solid ${theme.panelBorder}`,
+              color: theme.studioTextPrimary,
+            }}
+          >
+            <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" style={{ color: theme.sliderFrom }} />
+            <span className="hidden sm:inline">Ana Sayfa</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowCatalog(true)}
-            className="flex items-center gap-2 min-w-0 px-1 sm:px-2 py-1 rounded-lg hover:opacity-85 transition-opacity"
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-mono-num whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+            style={{ color: theme.studioTextMuted }}
             aria-label="Bulmaca seçiciyi aç"
+            title={`${puzzle.title} — bulmaca seçiciyi aç`}
           >
-            <span className="font-display text-sm sm:text-lg font-bold whitespace-nowrap truncate">
-              Gökdelenler
-            </span>
-            <span
-              className="hidden sm:inline text-xs font-mono-num whitespace-nowrap"
-              style={{ color: theme.studioTextMuted }}
-            >
-              {puzzle.size}×{puzzle.size} · {DIFFICULTY_LABELS[puzzle.difficulty]}
-            </span>
+            <span>{puzzle.size}×{puzzle.size}</span>
+            <span className="opacity-45">·</span>
+            <span>{DIFFICULTY_LABELS[puzzle.difficulty]}</span>
           </button>
         </div>
 
@@ -1180,8 +1538,8 @@ export default function App() {
           <button
             type="button"
             onClick={handleCycleHarmony}
-            aria-label="Ahenk: tema, malzeme ve ses uyumunu değiştir"
-            title={`Ahenk değiştir (${MATERIAL_PALETTES[prefs.materialPalette]?.label ?? ''})`}
+            aria-label="Ahenk: rastgele tema, malzeme, mimari ve ses kombinasyonu"
+            title={`Ahenk değiştir (${STUDIO_THEMES[prefs.studioTheme]?.label ?? ''} · ${MATERIAL_PALETTES[prefs.materialPalette]?.label ?? ''})`}
             className="flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-8 sm:px-2.5 rounded-lg text-xs font-semibold transition-transform active:scale-95"
             style={{
               backgroundColor: theme.panelWell,
@@ -1248,89 +1606,196 @@ export default function App() {
         </div>
       </header>
 
-      {/* === MOD 1: GENİŞ MASAÜSTÜ (3 SÜTUN KOKPİT) === */}
-      {layout.mode === 'desktop' && (
-        <main
-          className={`relative z-10 flex-1 min-h-0 flex items-center justify-center ${
-            isFullscreen ? 'px-2.5 py-1.5' : 'px-3.5 py-2'
-          }`}
-        >
-          <div
-            className={`w-full max-w-[1920px] flex items-center justify-center ${
-              isFullscreen ? 'gap-3 xl:gap-4' : 'gap-4 xl:gap-5'
+      {/* === MOD 1: GENİŞ MASAÜSTÜ (SİMETRİK SAĞLI SOLLU GÖKDELEN KANATLARI + TAM OTURAN TAHTA) === */}
+      {layout.mode === 'desktop' && (() => {
+        const splitAt = Math.ceil(puzzle.size / 2);
+        const leftHeights = Array.from({ length: splitAt }, (_, i) => i + 1);
+        const rightHeights = Array.from({ length: puzzle.size - splitAt }, (_, i) => splitAt + i + 1);
+
+        return (
+          <main
+            className={`relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center gap-2 ${
+              isFullscreen ? 'px-2.5 py-1' : 'px-3.5 py-1.5'
             }`}
           >
-            {/* Sol Dock: Yalnızca Bina Seçim Rafı (yerleştirme araçlarından ayrı!) */}
-            <aside
-              className={`shrink-0 rounded-2xl space-y-2.5 ${
-                isFullscreen
-                  ? 'w-[164px] xl:w-[176px] p-2.5'
-                  : 'w-[178px] xl:w-[190px] p-3'
-              }`}
-              style={{
-                backgroundColor: theme.panelBg,
-                border: `1px solid ${theme.panelBorder}`,
-                boxShadow: panelShadow,
-              }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold tracking-wide" style={{ color: theme.studioTextPrimary }}>
-                  Bina Seç
-                </h2>
-                <span className="text-[11px] font-mono-num" style={{ color: theme.studioTextMuted }}>
-                  1–{puzzle.size} Kat
-                </span>
-              </div>
-              <HeightRack
-                size={puzzle.size}
-                theme={theme}
-                paletteId={prefs.materialPalette}
-                noteMode={noteMode}
-                activeHeight={activeHeight}
-                counts={heightCounts}
-                orientation="vertical"
-                onPickHeight={handlePickHeight}
-              />
-              {selectedCell && (
-                <div
-                  className="pt-2 text-center text-[11px] font-mono-num whitespace-nowrap"
-                  style={{
-                    color: theme.studioTextMuted,
-                    borderTop: `1px solid ${theme.panelBorder}`,
-                  }}
-                >
-                  Satır {selectedCell.row + 1} · Sütun {selectedCell.col + 1}
+            {/* Merkez üçlü: Sol Gökdelen Kanadı + Tahta + Sağ Gökdelen Kanadı (tahtaya bitişik, alt alta!) */}
+            <div className="flex items-center justify-center gap-1.5 xl:gap-2 max-w-full">
+              {/* Sol Kanat: 1..splitAt gökdelenleri alt alta tahtanın dibinde */}
+              <aside
+                aria-label="Sol bina rafı"
+                className={`shrink-0 rounded-2xl flex flex-col gap-1.5 ${
+                  isFullscreen
+                    ? 'w-[104px] xl:w-[112px] p-1.5'
+                    : 'w-[108px] xl:w-[118px] p-1.5 xl:p-2'
+                }`}
+                style={{
+                  backgroundColor: theme.panelBg,
+                  border: `1px solid ${theme.panelBorder}`,
+                  boxShadow: panelShadow,
+                }}
+              >
+                <div className="flex items-center justify-between gap-1 px-0.5 whitespace-nowrap">
+                  <span
+                    className="text-[10px] font-mono-num font-bold tracking-tight whitespace-nowrap"
+                    style={{ color: theme.studioTextMuted }}
+                  >
+                    1–{splitAt} Kat
+                  </span>
+                  <BrushLockToggle
+                    theme={theme}
+                    locked={brushLocked}
+                    compact
+                    onToggle={() =>
+                      setBrushLocked((prev) => {
+                        if (prev) setActiveHeight(null);
+                        return !prev;
+                      })
+                    }
+                  />
                 </div>
-              )}
-            </aside>
+                <HeightRack
+                  size={puzzle.size}
+                  heights={leftHeights}
+                  columns={1}
+                  largePreview
+                  theme={theme}
+                  paletteId={prefs.materialPalette}
+                  buildingStyle={prefs.buildingStyle}
+                  noteMode={noteMode}
+                  activeHeight={activeHeight}
+                  draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
+                  counts={heightCounts}
+                  orientation="vertical"
+                  onPickHeight={handlePickHeight}
+                  onPointerDownHeight={startDragFromRack}
+                />
+              </aside>
 
-            {/* Orta: Tahta + Canlı Durum Satırı */}
-            <section className="flex flex-col items-center gap-3 min-w-0">
-              <SkyscrapersBoard
-                size={puzzle.size}
-                grid={grid}
-                notes={notes}
-                clues={puzzle.clues}
-                validation={validation}
-                selectedCell={selectedCell}
-                checkedErrors={checkedErrors}
-                activeHint={activeHint}
-                lastPlacedCell={lastPlacedCell}
-                showSightlines={prefs.showSightlines}
-                showBuildingNumbers={prefs.showBuildingNumbers}
-                activeHeight={activeHeight}
-                toolMode={toolMode}
-                isVictory={validation.isSolved}
-                theme={theme}
-                paletteId={prefs.materialPalette}
-                cellSize={layout.cellSize}
-                clueSize={layout.clueSize}
-                onSelectCell={handleSelectCell}
-                onHoverClue={setHoveredClueInfo}
-              />
+              {/* Merkez: Tahta ekrana tam oturur */}
+              <section className="flex flex-col items-center min-w-0">
+                <SkyscrapersBoard
+                  size={puzzle.size}
+                  grid={grid}
+                  notes={notes}
+                  clues={puzzle.clues}
+                  validation={validation}
+                  selectedCell={selectedCell}
+                  checkedErrors={checkedErrors}
+                  activeHint={activeHint}
+                  lastPlacedCell={lastPlacedCell}
+                  showSightlines={prefs.showSightlines}
+                  showBuildingNumbers={prefs.showBuildingNumbers}
+                  activeHeight={activeHeight}
+                  toolMode={toolMode}
+                  isVictory={validation.isSolved}
+                  theme={theme}
+                  paletteId={prefs.materialPalette}
+                  buildingStyle={prefs.buildingStyle}
+                  cellSize={layout.cellSize}
+                  clueSize={layout.clueSize}
+                  onSelectCell={handleSelectCell}
+                  onPointerDownCell={startDragFromCell}
+                  onReleaseBrush={handleReleaseBrush}
+                  onHoverClue={setHoveredClueInfo}
+                  dragOriginCell={
+                    dragState?.active && dragState.source === 'board' && dragState.fromRow !== undefined && dragState.fromCol !== undefined
+                      ? { row: dragState.fromRow, col: dragState.fromCol }
+                      : null
+                  }
+                  dragHoverCell={dragState?.active ? dragState.hoverCell : null}
+                  dragPreviewHeight={dragState?.active ? dragState.height : null}
+                />
+              </section>
+
+              {/* Sağ Kanat: splitAt+1..size gökdelenleri alt alta tahtanın dibinde */}
+              <aside
+                aria-label="Sağ bina rafı"
+                className={`shrink-0 rounded-2xl flex flex-col gap-1.5 ${
+                  isFullscreen
+                    ? 'w-[104px] xl:w-[112px] p-1.5'
+                    : 'w-[108px] xl:w-[118px] p-1.5 xl:p-2'
+                }`}
+                style={{
+                  backgroundColor: theme.panelBg,
+                  border: `1px solid ${theme.panelBorder}`,
+                  boxShadow: panelShadow,
+                }}
+              >
+                <div className="flex items-center justify-between gap-1 px-0.5 whitespace-nowrap">
+                  <span
+                    className="text-[10px] font-mono-num font-bold tracking-tight whitespace-nowrap"
+                    style={{ color: theme.studioTextMuted }}
+                  >
+                    {splitAt + 1}–{puzzle.size} Kat
+                  </span>
+                  {selectedCell && (
+                    <span
+                      className="text-[10px] font-mono-num opacity-75"
+                      style={{ color: theme.studioTextMuted }}
+                    >
+                      S{selectedCell.row + 1}·{selectedCell.col + 1}
+                    </span>
+                  )}
+                </div>
+                <HeightRack
+                  size={puzzle.size}
+                  heights={rightHeights}
+                  columns={1}
+                  largePreview
+                  theme={theme}
+                  paletteId={prefs.materialPalette}
+                  buildingStyle={prefs.buildingStyle}
+                  noteMode={noteMode}
+                  activeHeight={activeHeight}
+                  draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
+                  counts={heightCounts}
+                  orientation="vertical"
+                  onPickHeight={handlePickHeight}
+                  onPointerDownHeight={startDragFromRack}
+                />
+              </aside>
+            </div>
+
+            {/* Alt birleşik kontrol çubuğu + ince durum satırı */}
+            <div className="flex flex-col items-center gap-1.5 max-w-full">
+              <div
+                className="flex items-center justify-center gap-2.5 px-2.5 py-1.5 rounded-2xl"
+                style={{
+                  backgroundColor: theme.panelBg,
+                  border: `1px solid ${theme.panelBorder}`,
+                  boxShadow: panelShadow,
+                }}
+              >
+                <ModeSwitch
+                  theme={theme}
+                  toolMode={toolMode}
+                  compact
+                  inline
+                  onChangeMode={handleChangeToolMode}
+                />
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-px shrink-0 opacity-60"
+                  style={{ backgroundColor: theme.panelBorder }}
+                />
+                <ActionBar
+                  theme={theme}
+                  canUndo={undoStack.length > 0}
+                  canRedo={redoStack.length > 0}
+                  layout="dock"
+                  hintTierNext={hintTierNext}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onErase={handleErase}
+                  onCheck={handleCheckErrors}
+                  onHint={handleHint}
+                  onReset={handleResetBoard}
+                  onRevealSolution={() => setConfirmReveal(true)}
+                />
+              </div>
 
               <div
-                className="flex items-center gap-2 px-4 py-2 rounded-xl max-w-xl text-xs font-medium"
+                className="flex items-center gap-2 px-3.5 py-1 rounded-xl max-w-2xl text-[11.5px] font-medium"
                 style={{
                   backgroundColor:
                     liveStatus.kind === 'warn'
@@ -1360,90 +1825,95 @@ export default function App() {
                 }}
               >
                 {renderStatusPillIcon()}
-                <span>{liveStatus.text}</span>
+                <span className="truncate">
+                  {activeHint ? `${activeHint.title}: ${activeHint.message}` : liveStatus.text}
+                </span>
               </div>
-            </section>
-
-            {/* Sağ Konsol: Yerleştirme Modu + Araçlar */}
-            <aside
-              className={`shrink-0 rounded-2xl flex flex-col gap-3 ${
-                isFullscreen
-                  ? 'w-[174px] xl:w-[186px] p-3'
-                  : 'w-[190px] xl:w-[204px] p-3.5'
-              }`}
-              style={{
-                backgroundColor: theme.panelBg,
-                border: `1px solid ${theme.panelBorder}`,
-                boxShadow: panelShadow,
-              }}
-            >
-              <div className="space-y-0.5">
-                <div className="font-display text-base font-bold leading-snug">{puzzle.title}</div>
-                <div
-                  className="text-[11px] font-mono-num flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
-                  style={{ color: theme.studioTextMuted }}
-                >
-                  <span>{puzzle.metrics.clueCount}/{puzzle.metrics.maxClues} ipucu</span>
-                  <span className="opacity-45">·</span>
-                  <span>Hedef {formatTime(puzzle.parSeconds)}</span>
-                </div>
-                <div className="text-[11px]" style={{ color: theme.studioTextMuted }}>
-                  İpucu kullanımı: <span className="font-mono-num">{hintsUsed}</span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold" style={{ color: theme.studioTextMuted }}>
-                  Yerleştirme Modu
-                </div>
-                <ModeSwitch
-                  theme={theme}
-                  toolMode={toolMode}
-                  compact
-                  onChangeMode={handleChangeToolMode}
-                />
-              </div>
-
-              <ActionBar
-                theme={theme}
-                canUndo={undoStack.length > 0}
-                canRedo={redoStack.length > 0}
-                layout="column"
-                hintTierNext={hintTierNext}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                onErase={handleErase}
-                onCheck={handleCheckErrors}
-                onHint={handleHint}
-                onReset={handleResetBoard}
-                onRevealSolution={() => setConfirmReveal(true)}
-              />
-
-              {activeHint && (
-                <div
-                  className="p-3 rounded-xl text-xs leading-relaxed space-y-1"
-                  style={{
-                    backgroundColor: theme.semantic.hintBg,
-                    color: theme.semantic.hintText,
-                    border: `1px solid ${theme.semantic.hintBorder}`,
-                  }}
-                >
-                  <div className="font-semibold">{activeHint.title}</div>
-                  <div>{activeHint.message}</div>
-                </div>
-              )}
-            </aside>
-          </div>
-        </main>
-      )}
+            </div>
+          </main>
+        );
+      })()}
 
       {/* === MOD 2: YATAY TELEFON / TABLET (2 SÜTUN L-KOKPİT) === */}
       {layout.mode === 'landscape' && (
-        <main className="relative z-10 flex-1 min-h-0 flex items-center justify-center gap-3 px-2.5 py-1">
-          <aside
-            className="shrink-0 p-2 rounded-2xl overflow-y-auto max-h-full studio-scroll space-y-2"
+        <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-2 py-1">
+          <div className="flex items-center justify-center gap-2 max-w-full min-h-0">
+            <aside
+              aria-label="Gökdelenler paneli"
+              className="shrink-0 p-1.5 rounded-2xl overflow-y-auto max-h-full studio-scroll space-y-1.5"
+              style={{
+                width: layout.isShortPhone ? '82px' : '98px',
+                backgroundColor: theme.panelBg,
+                border: `1px solid ${theme.panelBorder}`,
+              }}
+            >
+              <div className="flex items-center justify-center px-0.5">
+                <BrushLockToggle
+                  theme={theme}
+                  locked={brushLocked}
+                  compact
+                  onToggle={() => setBrushLocked((prev) => {
+                    if (prev) setActiveHeight(null);
+                    return !prev;
+                  })}
+                />
+              </div>
+              <HeightRack
+                size={puzzle.size}
+                columns={1}
+                slimStack
+                theme={theme}
+                paletteId={prefs.materialPalette}
+                buildingStyle={prefs.buildingStyle}
+                noteMode={noteMode}
+                activeHeight={activeHeight}
+                draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
+                counts={heightCounts}
+                orientation="vertical"
+                compact={layout.isShortPhone}
+                onPickHeight={handlePickHeight}
+                onPointerDownHeight={startDragFromRack}
+              />
+            </aside>
+
+            <section className="shrink-0 flex flex-col items-center justify-center">
+              <SkyscrapersBoard
+                size={puzzle.size}
+                grid={grid}
+                notes={notes}
+                clues={puzzle.clues}
+                validation={validation}
+                selectedCell={selectedCell}
+                checkedErrors={checkedErrors}
+                activeHint={activeHint}
+                lastPlacedCell={lastPlacedCell}
+                showSightlines={prefs.showSightlines}
+                showBuildingNumbers={prefs.showBuildingNumbers}
+                activeHeight={activeHeight}
+                toolMode={toolMode}
+                isVictory={validation.isSolved}
+                theme={theme}
+                paletteId={prefs.materialPalette}
+                buildingStyle={prefs.buildingStyle}
+                cellSize={layout.cellSize}
+                clueSize={layout.clueSize}
+                onSelectCell={handleSelectCell}
+                onPointerDownCell={startDragFromCell}
+                onReleaseBrush={handleReleaseBrush}
+                onHoverClue={setHoveredClueInfo}
+                dragOriginCell={
+                  dragState?.active && dragState.source === 'board' && dragState.fromRow !== undefined && dragState.fromCol !== undefined
+                    ? { row: dragState.fromRow, col: dragState.fromCol }
+                    : null
+                }
+                dragHoverCell={dragState?.active ? dragState.hoverCell : null}
+                dragPreviewHeight={dragState?.active ? dragState.height : null}
+              />
+            </section>
+          </div>
+          <div
+            className="flex items-center justify-center gap-2 px-2 py-1 rounded-2xl max-w-full overflow-x-auto"
             style={{
-              width: layout.isShortPhone ? '136px' : '188px',
               backgroundColor: theme.panelBg,
               border: `1px solid ${theme.panelBorder}`,
             }}
@@ -1452,50 +1922,20 @@ export default function App() {
               theme={theme}
               toolMode={toolMode}
               compact
+              inline
               iconOnly={layout.isShortPhone}
               onChangeMode={handleChangeToolMode}
             />
-            <HeightRack
-              size={puzzle.size}
-              theme={theme}
-              paletteId={prefs.materialPalette}
-              noteMode={noteMode}
-              activeHeight={activeHeight}
-              counts={heightCounts}
-              orientation="vertical"
-              compact={layout.isShortPhone}
-              onPickHeight={handlePickHeight}
-            />
-          </aside>
-
-          <section className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1.5">
-            <SkyscrapersBoard
-              size={puzzle.size}
-              grid={grid}
-              notes={notes}
-              clues={puzzle.clues}
-              validation={validation}
-              selectedCell={selectedCell}
-              checkedErrors={checkedErrors}
-              activeHint={activeHint}
-              lastPlacedCell={lastPlacedCell}
-              showSightlines={prefs.showSightlines}
-              showBuildingNumbers={prefs.showBuildingNumbers}
-              activeHeight={activeHeight}
-              toolMode={toolMode}
-              isVictory={validation.isSolved}
-              theme={theme}
-              paletteId={prefs.materialPalette}
-              cellSize={layout.cellSize}
-              clueSize={layout.clueSize}
-              onSelectCell={handleSelectCell}
-              onHoverClue={setHoveredClueInfo}
+            <span
+              aria-hidden="true"
+              className="h-5 w-px shrink-0 opacity-60"
+              style={{ backgroundColor: theme.panelBorder }}
             />
             <ActionBar
               theme={theme}
               canUndo={undoStack.length > 0}
               canRedo={redoStack.length > 0}
-              layout="row"
+              layout="dock"
               hintTierNext={hintTierNext}
               onUndo={handleUndo}
               onRedo={handleRedo}
@@ -1505,7 +1945,7 @@ export default function App() {
               onReset={handleResetBoard}
               onRevealSolution={() => setConfirmReveal(true)}
             />
-          </section>
+          </div>
         </main>
       )}
 
@@ -1549,10 +1989,20 @@ export default function App() {
               isVictory={validation.isSolved}
               theme={theme}
               paletteId={prefs.materialPalette}
+              buildingStyle={prefs.buildingStyle}
               cellSize={layout.cellSize}
               clueSize={layout.clueSize}
               onSelectCell={handleSelectCell}
+              onPointerDownCell={startDragFromCell}
+              onReleaseBrush={handleReleaseBrush}
               onHoverClue={setHoveredClueInfo}
+              dragOriginCell={
+                dragState?.active && dragState.source === 'board' && dragState.fromRow !== undefined && dragState.fromCol !== undefined
+                  ? { row: dragState.fromRow, col: dragState.fromCol }
+                  : null
+              }
+              dragHoverCell={dragState?.active ? dragState.hoverCell : null}
+              dragPreviewHeight={dragState?.active ? dragState.height : null}
             />
           </div>
 
@@ -1565,23 +2015,40 @@ export default function App() {
               onChangeMode={handleChangeToolMode}
             />
             <div
-              className="w-full p-2.5 rounded-2xl"
+              className="w-full p-2.5 rounded-2xl space-y-1.5"
               style={{
                 backgroundColor: theme.panelBg,
                 border: `1px solid ${theme.panelBorder}`,
                 boxShadow: panelShadow,
               }}
             >
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[11px] font-semibold" style={{ color: theme.studioTextMuted }}>
+                  Bina Seç (1–{puzzle.size} Kat)
+                </span>
+                <BrushLockToggle
+                  theme={theme}
+                  locked={brushLocked}
+                  compact
+                  onToggle={() => setBrushLocked((prev) => {
+                    if (prev) setActiveHeight(null);
+                    return !prev;
+                  })}
+                />
+              </div>
               <HeightRack
                 size={puzzle.size}
                 theme={theme}
                 paletteId={prefs.materialPalette}
+                buildingStyle={prefs.buildingStyle}
                 noteMode={noteMode}
                 activeHeight={activeHeight}
+                draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
                 counts={heightCounts}
                 orientation="horizontal"
                 compact={viewport.w < 420}
                 onPickHeight={handlePickHeight}
+                onPointerDownHeight={startDragFromRack}
               />
             </div>
 
@@ -1721,6 +2188,35 @@ export default function App() {
           onConfirm={handleRevealSolution}
           onCancel={() => setConfirmReveal(false)}
         />
+      )}
+
+      {/* Sürükle-bırak sırasında imleci izleyen yüzen 3B gökdelen gölgesi */}
+      {dragState?.active && (
+        <div
+          aria-hidden="true"
+          className="fixed pointer-events-none select-none z-50"
+          style={{
+            left: `${dragState.x}px`,
+            top: `${dragState.y}px`,
+            width: `${Math.max(58, Math.min(86, layout.cellSize))}px`,
+            height: `${Math.max(58, Math.min(86, layout.cellSize))}px`,
+            transform: 'translate(-50%, -62%) scale(1.08)',
+            filter: 'drop-shadow(0 18px 24px rgba(0, 0, 0, 0.36))',
+            opacity: dragState.hoverCell ? 0.96 : 0.72,
+            transition: 'opacity 100ms ease',
+          }}
+        >
+          <SkyscraperSvg
+            height={dragState.height}
+            maxHeight={puzzle.size}
+            paletteId={prefs.materialPalette}
+            buildingStyle={prefs.buildingStyle}
+            seed={dragState.height * 19}
+            showNumber={prefs.showBuildingNumbers}
+            showFloorSlots={false}
+            isLightBoard={!theme.isDark}
+          />
+        </div>
       )}
     </div>
   );
