@@ -50,6 +50,8 @@ interface TitleScreenProps {
   onSelectPalette: (paletteId: MaterialPaletteId) => void;
   buildingStyle: BuildingStyleId;
   onSelectBuildingStyle: (styleId: BuildingStyleId) => void;
+  dailyCompletedToday?: boolean;
+  dailyStreak?: number;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
 }
@@ -106,6 +108,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onSelectPalette,
   buildingStyle,
   onSelectBuildingStyle,
+  dailyCompletedToday = false,
+  dailyStreak = 0,
   isFullscreen = false,
   onToggleFullscreen,
 }) => {
@@ -170,11 +174,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       borderDark: 'rgba(148, 182, 240, 0.40)',
       bgLight: 'linear-gradient(155deg, rgba(46, 78, 138, 0.13), rgba(46, 78, 138, 0.04))',
       borderLight: 'rgba(46, 78, 138, 0.28)',
-      onClick: () => onQuickPlay(6, 'medium'),
+      onClick: () => onQuickPlay(6, 'expert'),
     },
     {
       title: 'Günün Bulmacası',
-      subtitle: 'Bugünün Seçimi',
+      subtitle: dailyCompletedToday
+        ? dailyStreak > 1
+          ? `Tamamlandı · ${dailyStreak} Gün Seri`
+          : 'Bugün Tamamlandı ✓'
+        : dailyStreak > 0
+        ? `Bugünün Seçimi · ${dailyStreak} Gün Seri`
+        : 'Bugünün Seçimi',
       icon: <Calendar className="w-4 h-4" />,
       accentDark: '#F6D37C',
       accentLight: '#855306',

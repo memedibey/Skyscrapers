@@ -123,9 +123,44 @@ export function cluesMatchSolution(clues: Clues, solution: readonly (readonly nu
   return true;
 }
 
+const PARTIAL_PERM_CACHE = new Map<string, number[][]>();
+
+function getPermsForClue(n: number, clue: number): number[][] {
+  const key = `${n}:${clue}`;
+  const cached = PARTIAL_PERM_CACHE.get(key);
+  if (cached) return cached;
+
+  const bucket: number[][] = [];
+  const used = new Array<boolean>(n + 1).fill(false);
+  const current = new Array<number>(n);
+
+  function build(idx: number, maxSoFar: number, visibleSoFar: number) {
+    if (visibleSoFar > clue) return;
+    if (idx === n) {
+      if (visibleSoFar === clue) bucket.push(current.slice());
+      return;
+    }
+    for (let v = 1; v <= n; v++) {
+      if (used[v]) continue;
+      used[v] = true;
+      current[idx] = v;
+      if (v > maxSoFar) {
+        build(idx + 1, v, visibleSoFar + 1);
+      } else {
+        build(idx + 1, maxSoFar, visibleSoFar);
+      }
+      used[v] = false;
+    }
+  }
+
+  build(0, 0, 0);
+  PARTIAL_PERM_CACHE.set(key, bucket);
+  return bucket;
+}
+
 /**
  * Kısmen doldurulmuş bir satır/sütunun ipucunu ileride sağlama ihtimali var mı?
- * Geçersizse false döner (imkânsız durum).
+ * Geçersizse false döner (imkânsız durum). 0 yanlış negatif / 0 yanlış pozitif ile kesin kontrol yapar.
  */
 export function isPartialLineFeasible(line: readonly number[], clue: number | null): boolean {
   const n = line.length;
@@ -137,26 +172,26 @@ export function isPartialLineFeasible(line: readonly number[], clue: number | nu
       emptyCount++;
       continue;
     }
-    if (v < 1 || v > n) return false;
+    if (!Number.isInteger(v) || v < 1 || v > n) return false;
     const bit = 1 << (v - 1);
     if (seenMask & bit) return false;
     seenMask |= bit;
   }
   if (clue === null) return true;
-  if (clue < 1 || clue > n) return false;
+  if (!Number.isInteger(clue) || clue < 1 || clue > n) return false;
 
   if (emptyCount === 0) {
     return countVisible(line) === clue;
   }
 
-  // Temel kesin kısıtlar
+  // Hızlı kesin reddetme kapıları
   if (clue === 1 && line[0] !== 0 && line[0] !== n) return false;
   if (clue === n) {
     for (let i = 0; i < n; i++) {
       if (line[i] !== 0 && line[i] !== i + 1) return false;
     }
+    return true;
   }
-  // Pozisyonel üst sınır: i konumundaki v için i + 1 + (n - v) >= clue
   for (let i = 0; i < n; i++) {
     const v = line[i];
     if (v !== 0 && v > n + 1 + i - clue) {
@@ -164,34 +199,46 @@ export function isPartialLineFeasible(line: readonly number[], clue: number | nu
     }
   }
 
-  // Baştan dolu önek üzerinden kesin alt/üst görünürlük sınırı
-  let maxSoFar = 0;
-  let visBeforeFirstEmpty = 0;
-  let hitEmpty = false;
-  for (let i = 0; i < n; i++) {
-    const v = line[i];
-    if (v === 0) {
-      hitEmpty = true;
-      break;
+  // 4×4, 5×5 ve 6×6 için önbellekli kesin permütasyon eşlemesi
+  if (n <= 6) {
+    const perms = getPermsForClue(n, clue);
+    for (let p = 0; p < perms.length; p++) {
+      const perm = perms[p];
+      let match = true;
+      for (let i = 0; i < n; i++) {
+        const fixed = line[i];
+        if (fixed !== 0 && perm[i] !== fixed) {
+          match = false;
+          break;
+        }
+      }
+      if (match) return true;
     }
-    if (v > maxSoFar) {
-      maxSoFar = v;
-      visBeforeFirstEmpty++;
-    }
+    return false;
   }
 
-  if (hitEmpty) {
-    if (visBeforeFirstEmpty > clue) return false;
-    if (maxSoFar === n && visBeforeFirstEmpty !== clue) return false;
-    // maxSoFar'dan büyük kullanılmamış değer sayısı
-    let unusedHigher = 0;
-    for (let v = maxSoFar + 1; v <= n; v++) {
-      if ((seenMask & (1 << (v - 1))) === 0) unusedHigher++;
+  // Genel N > 6 geri izleme yedeği
+  const targetClue: number = clue;
+  function search(idx: number, mask: number, maxSoFar: number, visibleSoFar: number): boolean {
+    if (visibleSoFar > targetClue) return false;
+    if (idx === n) return visibleSoFar === targetClue;
+    const fixed = line[idx];
+    if (fixed !== 0) {
+      const nextVis = fixed > maxSoFar ? visibleSoFar + 1 : visibleSoFar;
+      const nextMax = fixed > maxSoFar ? fixed : maxSoFar;
+      return search(idx + 1, mask, nextMax, nextVis);
     }
-    if (visBeforeFirstEmpty + unusedHigher < clue) return false;
+    for (let v = 1; v <= n; v++) {
+      const bit = 1 << (v - 1);
+      if (mask & bit) continue;
+      const nextVis = v > maxSoFar ? visibleSoFar + 1 : visibleSoFar;
+      const nextMax = v > maxSoFar ? v : maxSoFar;
+      if (search(idx + 1, mask | bit, nextMax, nextVis)) return true;
+    }
+    return false;
   }
 
-  return true;
+  return search(0, seenMask, 0, 0);
 }
 
 export function findDuplicatePositions(line: readonly number[]): number[] {

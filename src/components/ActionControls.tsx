@@ -83,7 +83,7 @@ export const ModeSwitch: React.FC<ModeSwitchProps> = ({
             aria-pressed={active}
             className={`flex items-center justify-center rounded-lg font-semibold transition-all duration-150 whitespace-nowrap overflow-hidden ${
               iconOnly
-                ? 'px-0 py-2'
+                ? 'min-w-[32px] px-2 py-1.5'
                 : compact
                 ? 'gap-1 px-1.5 py-1.5 text-[11px]'
                 : 'gap-1.5 px-2.5 py-2 text-xs'
@@ -233,7 +233,7 @@ export const HeightRack: React.FC<HeightRackProps> = ({
                     ? 'px-1 pt-1.5 pb-1 min-h-[70px]'
                     : 'px-1 pt-1.5 pb-1 min-h-[78px]'
                   : compact
-                  ? 'px-1 pt-1.5 pb-1 min-h-[60px]'
+                  ? 'px-1 pt-1 pb-1 min-h-[56px]'
                   : 'px-1.5 pt-2 pb-1.5 min-h-[92px]'
                 : compact
                 ? 'px-1 pt-1.5 pb-1 min-h-[74px]'
@@ -243,10 +243,10 @@ export const HeightRack: React.FC<HeightRackProps> = ({
               background: isActive
                 ? theme.isDark
                   ? `linear-gradient(180deg, rgba(232,194,102,0.20) 0%, rgba(0,0,0,0.26) 100%)`
-                  : `linear-gradient(180deg, rgba(232,194,102,0.26) 0%, rgba(255,255,255,0.92) 100%)`
+                  : `linear-gradient(180deg, rgba(232,194,102,0.26) 0%, ${theme.panelWell} 100%)`
                 : theme.isDark
-                ? 'linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(0,0,0,0.22) 100%)'
-                : 'linear-gradient(180deg, rgba(255,255,255,0.52) 0%, rgba(48,34,18,0.06) 100%)',
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.24) 100%)'
+                : `linear-gradient(180deg, ${theme.panelWell}B8 0%, ${theme.panelWell} 100%)`,
               border: `1.5px solid ${
                 isActive
                   ? theme.sliderFrom
@@ -280,7 +280,7 @@ export const HeightRack: React.FC<HeightRackProps> = ({
                     ? 'w-[52px] h-[52px]'
                     : 'w-[58px] h-[58px]'
                   : compact && isVertical
-                  ? 'w-11 h-11'
+                  ? 'w-10 h-10'
                   : compact
                   ? 'w-12 h-12'
                   : isVertical
@@ -482,7 +482,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             onClick={onUndo}
             disabled={!canUndo}
             aria-label="Geri al"
-            className="flex items-center justify-center w-9 h-8 rounded-lg disabled:opacity-40 active:scale-95 transition-transform"
+            className="flex items-center justify-center w-8 h-8 rounded-lg disabled:opacity-40 active:scale-95 transition-transform"
             style={baseBtnStyle}
           >
             <Undo2 className="w-4 h-4" />
@@ -492,7 +492,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             onClick={onRedo}
             disabled={!canRedo}
             aria-label="Yinele"
-            className="flex items-center justify-center w-9 h-8 rounded-lg disabled:opacity-40 active:scale-95 transition-transform"
+            className="flex items-center justify-center w-8 h-8 rounded-lg disabled:opacity-40 active:scale-95 transition-transform"
             style={baseBtnStyle}
           >
             <Redo2 className="w-4 h-4" />
@@ -501,7 +501,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             type="button"
             onClick={onErase}
             aria-label="Hücreyi sil"
-            className="flex items-center justify-center w-9 h-8 rounded-lg active:scale-95 transition-transform"
+            className="flex items-center justify-center w-8 h-8 rounded-lg active:scale-95 transition-transform"
             style={baseBtnStyle}
           >
             <Eraser className="w-4 h-4" />
@@ -513,7 +513,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             type="button"
             onClick={onCheck}
             aria-label="Kontrol et"
-            className="flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap active:scale-95 transition-transform"
+            className="flex items-center gap-1 h-8 px-2 rounded-lg text-xs font-semibold whitespace-nowrap active:scale-95 transition-transform"
             style={baseBtnStyle}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -523,7 +523,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             type="button"
             onClick={onHint}
             aria-label={`İpucu (${hintTierNext}. aşama)`}
-            className="flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap active:scale-95 transition-transform"
+            className="flex items-center gap-1 h-8 px-2 rounded-lg text-xs font-semibold whitespace-nowrap active:scale-95 transition-transform"
             style={{
               backgroundColor: theme.semantic.hintBg,
               color: theme.semantic.hintText,
@@ -537,10 +537,21 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             type="button"
             onClick={onReset}
             aria-label="Tahtayı sıfırla"
+            title="Tahtayı sıfırla"
             className="flex items-center justify-center w-8 h-8 rounded-lg active:scale-95 transition-transform"
             style={baseBtnStyle}
           >
             <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onRevealSolution}
+            aria-label="Çözümü göster"
+            title="Çözümü göster"
+            className="flex items-center justify-center w-8 h-8 rounded-lg active:scale-95 transition-transform"
+            style={baseBtnStyle}
+          >
+            <Eye className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

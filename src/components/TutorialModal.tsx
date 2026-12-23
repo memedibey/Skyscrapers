@@ -7,13 +7,16 @@ import {
   EyeOff,
   X,
 } from 'lucide-react';
-import type { MaterialPaletteId, StudioThemeTokens } from '../core/themes';
+import type { BuildingStyleId, MaterialPaletteId, StudioThemeTokens } from '../core/themes';
 import { countVisible, getVisibleMask } from '../game/rules';
+import type { Clues } from '../game/types';
 import { SkyscraperSvg } from './SkyscraperSvg';
 
 interface TutorialModalProps {
   theme: StudioThemeTokens;
   paletteId: MaterialPaletteId;
+  buildingStyle?: BuildingStyleId;
+  isPlayingContext?: boolean;
   onClose: () => void;
   onStartPlaying: () => void;
 }
@@ -27,9 +30,17 @@ const DEMO_ROW_PRESETS: number[][] = [
   [3, 1, 2, 4],
 ];
 
-const GUIDED_STEPS = [
+export const TUTORIAL_GUIDED_CLUES: Clues = {
+  top: [4, 2, 2, 1],
+  bottom: [1, 2, 3, 3],
+  left: [4, 2, 2, 1],
+  right: [1, 2, 3, 3],
+};
+
+export const TUTORIAL_GUIDED_STEPS = [
   {
-    caption: 'Adım 1: Sol veya üst kenardaki 1 ve 4 ipuçlarını bul. 4 ipucu olan satır soldan sağa 1–2–3–4 dizilmelidir.',
+    caption:
+      'Adım 1: Sol kenardaki 4 ipucunu bul. 4 ipucu olan satır soldan sağa 1–2–3–4 dizilmelidir.',
     grid: [
       [1, 2, 3, 4],
       [0, 0, 0, 0],
@@ -38,21 +49,23 @@ const GUIDED_STEPS = [
     ],
   },
   {
-    caption: 'Adım 2: Sağ kenarda 1 ipucu varsa, o satırın sağ ucundaki bina en yüksek (4) olmalıdır.',
+    caption:
+      'Adım 2: Sol kenarda 1 ipucu varsa, o satırın ilk hücresindeki bina en yüksek (4) olmalıdır.',
     grid: [
       [1, 2, 3, 4],
       [0, 0, 0, 0],
-      [0, 0, 0, 4],
       [0, 0, 0, 0],
+      [4, 0, 0, 0],
     ],
   },
   {
-    caption: 'Adım 3: Tekrarsızlık kuralıyla kalan 4’leri ve kenar ipuçlarını eşleştirerek tüm şehri tamamla.',
+    caption:
+      'Adım 3: Tekrarsızlık kuralıyla kalan yükseklikleri ve kenar ipuçlarını eşleştirerek tüm şehri tamamla.',
     grid: [
       [1, 2, 3, 4],
-      [2, 3, 4, 1],
-      [3, 1, 2, 4],
-      [4, 1, 2, 3],
+      [2, 1, 4, 3],
+      [3, 4, 2, 1],
+      [4, 3, 1, 2],
     ],
   },
 ];
@@ -60,9 +73,12 @@ const GUIDED_STEPS = [
 export const TutorialModal: React.FC<TutorialModalProps> = ({
   theme,
   paletteId,
+  buildingStyle = 'classic',
+  isPlayingContext = false,
   onClose,
   onStartPlaying,
 }) => {
+  const isLightBoard = !theme.isDark;
   const [step, setStep] = useState(0);
   const [demoDir, setDemoDir] = useState<'left' | 'right'>('left');
   const [demoPresetIdx, setDemoPresetIdx] = useState(0);
@@ -141,7 +157,14 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 {[1, 2, 3, 4].map((h) => (
                   <div key={h} className="flex flex-col items-center gap-1.5">
                     <div className="w-16 h-16 sm:w-20 sm:h-20">
-                      <SkyscraperSvg height={h} maxHeight={4} paletteId={paletteId} seed={h * 11} />
+                      <SkyscraperSvg
+                        height={h}
+                        maxHeight={4}
+                        paletteId={paletteId}
+                        buildingStyle={buildingStyle}
+                        seed={h * 11}
+                        isLightBoard={isLightBoard}
+                      />
                     </div>
                     <span className="text-xs font-mono-num font-semibold" style={{ color: theme.rulerTextActive }}>
                       {h} kat
@@ -299,8 +322,10 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                           height={h}
                           maxHeight={4}
                           paletteId={paletteId}
+                          buildingStyle={buildingStyle}
                           seed={idx + 5}
                           dimmed={!isVis}
+                          isLightBoard={isLightBoard}
                         />
                       </div>
                       <span
@@ -337,7 +362,14 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 {quizRow.map((h, i) => (
                   <div key={i} className="flex flex-col items-center">
                     <div className="w-14 h-14 sm:w-16 sm:h-16">
-                      <SkyscraperSvg height={h} maxHeight={4} paletteId={paletteId} seed={i + 20} />
+                      <SkyscraperSvg
+                        height={h}
+                        maxHeight={4}
+                        paletteId={paletteId}
+                        buildingStyle={buildingStyle}
+                        seed={i + 20}
+                        isLightBoard={isLightBoard}
+                      />
                     </div>
                   </div>
                 ))}
@@ -406,37 +438,96 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 6. Adım Adım Çözüm Yaklaşımı
               </h3>
               <p className="text-sm leading-relaxed" style={{ color: theme.studioTextMuted }}>
-                {GUIDED_STEPS[guidedIdx].caption}
+                {TUTORIAL_GUIDED_STEPS[guidedIdx].caption}
               </p>
 
               <div
-                className="grid grid-cols-4 gap-2 p-3 rounded-xl max-w-[260px] mx-auto"
+                className="p-3 rounded-xl max-w-[310px] mx-auto"
                 style={{ backgroundColor: theme.cavityBg }}
               >
-                {GUIDED_STEPS[guidedIdx].grid.map((row, r) =>
-                  row.map((val, c) => (
-                    <div
-                      key={`${r}-${c}`}
-                      className="flex items-center justify-center aspect-square rounded-lg p-1"
-                      style={{
-                        backgroundColor: theme.socketBg,
-                        border: `1px solid ${theme.socketBorder}`,
-                      }}
+                <div className="grid grid-cols-[18px_repeat(4,1fr)_18px] gap-1.5 items-center mb-1">
+                  <span />
+                  {TUTORIAL_GUIDED_CLUES.top.map((clue, c) => (
+                    <span
+                      key={`tt-${c}`}
+                      className="text-center font-mono-num text-[11px] font-bold"
+                      style={{ color: theme.rulerTextActive }}
                     >
-                      {val > 0 ? (
-                        <SkyscraperSvg height={val} maxHeight={4} paletteId={paletteId} seed={r * 5 + c} />
-                      ) : (
-                        <span className="text-xs opacity-30" style={{ color: theme.rulerTextInside }}>
-                          ·
-                        </span>
-                      )}
-                    </div>
-                  ))
-                )}
+                      {clue}
+                    </span>
+                  ))}
+                  <span />
+                </div>
+                <div className="grid grid-cols-[18px_1fr_18px] gap-1.5 items-center">
+                  <div className="grid grid-rows-4 h-full items-center">
+                    {TUTORIAL_GUIDED_CLUES.left.map((clue, r) => (
+                      <span
+                        key={`tl-${r}`}
+                        className="text-center font-mono-num text-[11px] font-bold"
+                        style={{ color: theme.rulerTextActive }}
+                      >
+                        {clue}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TUTORIAL_GUIDED_STEPS[guidedIdx].grid.map((row, r) =>
+                      row.map((val, c) => (
+                        <div
+                          key={`${r}-${c}`}
+                          className="flex items-center justify-center aspect-square rounded-lg p-1"
+                          style={{
+                            backgroundColor: theme.socketBg,
+                            border: `1px solid ${theme.socketBorder}`,
+                          }}
+                        >
+                          {val > 0 ? (
+                            <SkyscraperSvg
+                              height={val}
+                              maxHeight={4}
+                              paletteId={paletteId}
+                              buildingStyle={buildingStyle}
+                              seed={r * 5 + c}
+                              isLightBoard={isLightBoard}
+                            />
+                          ) : (
+                            <span className="text-xs opacity-30" style={{ color: theme.rulerTextInside }}>
+                              ·
+                            </span>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="grid grid-rows-4 h-full items-center">
+                    {TUTORIAL_GUIDED_CLUES.right.map((clue, r) => (
+                      <span
+                        key={`tr-${r}`}
+                        className="text-center font-mono-num text-[11px] font-bold"
+                        style={{ color: theme.rulerTextActive }}
+                      >
+                        {clue}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-[18px_repeat(4,1fr)_18px] gap-1.5 items-center mt-1">
+                  <span />
+                  {TUTORIAL_GUIDED_CLUES.bottom.map((clue, c) => (
+                    <span
+                      key={`tb-${c}`}
+                      className="text-center font-mono-num text-[11px] font-bold"
+                      style={{ color: theme.rulerTextActive }}
+                    >
+                      {clue}
+                    </span>
+                  ))}
+                  <span />
+                </div>
               </div>
 
               <div className="flex justify-center gap-2">
-                {GUIDED_STEPS.map((_, idx) => (
+                {TUTORIAL_GUIDED_STEPS.map((_, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -492,14 +583,14 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
           ) : (
             <button
               type="button"
-              onClick={onStartPlaying}
+              onClick={isPlayingContext ? onClose : onStartPlaying}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold"
               style={{
                 backgroundColor: theme.semantic.primary,
                 color: theme.semantic.primaryText,
               }}
             >
-              <span>4×4 ile Başla</span>
+              <span>{isPlayingContext ? 'Oyuna Dön' : '4×4 ile Başla'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}

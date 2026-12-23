@@ -36,43 +36,43 @@
     color-scheme: light;
   }
   html[data-wood-theme='walnut'] {
-    background-color: #efeae1;
+    background-color: #f4efe6;
     color-scheme: light;
   }
   html[data-wood-theme='olive'] {
-    background-color: #eef0e2;
+    background-color: #ebf0e6;
     color-scheme: light;
   }
   html[data-wood-theme='pomegranate'] {
-    background-color: #f6ece8;
+    background-color: #fbece9;
     color-scheme: light;
   }
   html[data-wood-theme='carrara'] {
-    background-color: #f4f2ee;
+    background-color: #eef3f7;
     color-scheme: light;
   }
   html[data-wood-theme='cedar'] {
-    background-color: #f9efe6;
+    background-color: #faf1e7;
     color-scheme: light;
   }
   html[data-wood-theme='night'] {
-    background-color: #151210;
+    background-color: #27201b;
     color-scheme: dark;
   }
   html[data-wood-theme='velvet'] {
-    background-color: #0d211b;
+    background-color: #18362c;
     color-scheme: dark;
   }
   html[data-wood-theme='slate'] {
-    background-color: #161b20;
+    background-color: #242d36;
     color-scheme: dark;
   }
   html[data-wood-theme='obsidian'] {
-    background-color: #09090d;
+    background-color: #241a1e;
     color-scheme: dark;
   }
   html[data-wood-theme='sapphire'] {
-    background-color: #0e1526;
+    background-color: #182542;
     color-scheme: dark;
   }
 }

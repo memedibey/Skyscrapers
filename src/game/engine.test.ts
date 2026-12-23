@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCatalogPuzzles, parseAndValidateCustomPuzzle } from './catalog';
+import { TUTORIAL_GUIDED_CLUES, TUTORIAL_GUIDED_STEPS } from '../components/TutorialModal';
+import { getCatalogByFilter, getCatalogPuzzles, parseAndValidateCustomPuzzle } from './catalog';
 import { generatePuzzle } from './generator';
 import {
   calculateStars,
+  computeDailyStreak,
   createInitialProgress,
+  getLocalDateKey,
   loadProgress,
   recordPuzzleCompletion,
   resetPlayerProgress,
@@ -21,8 +24,39 @@ import {
   isValidLatinSquare,
   validateGrid,
 } from './rules';
-import { analyzeDifficulty, countSolutions, generateHint, hasUniqueSolution } from './solver';
+import {
+  analyzeDifficulty,
+  classifyDifficulty,
+  countSolutions,
+  generateHint,
+  hasUniqueSolution,
+} from './solver';
 import { type BoardSize, type Clues, DIFFICULTIES_BY_SIZE } from './types';
+
+function bruteForceLineFeasible(line: readonly number[], clue: number): boolean {
+  const n = line.length;
+  const used = new Array<boolean>(n + 1).fill(false);
+  for (const v of line) {
+    if (v === 0) continue;
+    if (v < 1 || v > n || used[v]) return false;
+    used[v] = true;
+  }
+  const cur = line.slice();
+  function bt(idx: number): boolean {
+    if (idx === n) return countVisible(cur) === clue;
+    if (cur[idx] !== 0) return bt(idx + 1);
+    for (let v = 1; v <= n; v++) {
+      if (used[v]) continue;
+      used[v] = true;
+      cur[idx] = v;
+      if (bt(idx + 1)) return true;
+      cur[idx] = 0;
+      used[v] = false;
+    }
+    return false;
+  }
+  return bt(0);
+}
 
 test('görünür bina sayısı hesabı — temel örnek 2-1-4-3 ve uç durumlar', () => {
   assert.equal(countVisible([2, 1, 4, 3]), 2);
@@ -34,13 +68,68 @@ test('görünür bina sayısı hesabı — temel örnek 2-1-4-3 ve uç durumlar'
   assert.deepEqual(getVisibleMask([2, 1, 4, 3]), [true, false, true, false]);
 });
 
-test('kısmi satır tutarlılık kontrolü', () => {
+test('kısmi satır tutarlılık kontrolü — N=4 ve N=5 tam kaba kuvvet eşlemesi (0 FN / 0 FP)', () => {
   assert.equal(isPartialLineFeasible([4, 0, 0, 0], 1), true);
   assert.equal(isPartialLineFeasible([2, 0, 0, 0], 1), false);
   assert.equal(isPartialLineFeasible([1, 2, 0, 0], 4), true);
   assert.equal(isPartialLineFeasible([1, 3, 0, 0], 4), false);
+  assert.equal(isPartialLineFeasible([0, 2, 0, 0], 4), true);
+  assert.equal(isPartialLineFeasible([0, 3, 0, 0], 4), false);
   assert.equal(isPartialLineFeasible([2, 2, 0, 0], null), false);
   assert.equal(isPartialLineFeasible([2, 0, 4, 0], null), true);
+
+  // N = 4 tüm kısmi dizilimler (5^4 × 4 = 2500 durum)
+  for (let mask = 0; mask < 625; mask++) {
+    let x = mask;
+    const line: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      line.push(x % 5);
+      x = Math.floor(x / 5);
+    }
+    for (let clue = 1; clue <= 4; clue++) {
+      assert.equal(
+        isPartialLineFeasible(line, clue),
+        bruteForceLineFeasible(line, clue),
+        `N=4 uyuşmazlık: [${line.join(',')}] clue=${clue}`
+      );
+    }
+  }
+
+  // N = 5 tüm kısmi dizilimler (6^5 × 5 = 38880 durum)
+  for (let mask = 0; mask < 7776; mask++) {
+    let x = mask;
+    const line: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      line.push(x % 6);
+      x = Math.floor(x / 6);
+    }
+    for (let clue = 1; clue <= 5; clue++) {
+      assert.equal(
+        isPartialLineFeasible(line, clue),
+        bruteForceLineFeasible(line, clue),
+        `N=5 uyuşmazlık: [${line.join(',')}] clue=${clue}`
+      );
+    }
+  }
+});
+
+test('cat-4x4-beginner-1 ilk sıra (0,1)=2 hamlesi yanlış çakışma üretmez', () => {
+  const puzzle = getCatalogByFilter(4, 'beginner')[0];
+  const grid = createEmptyGrid(4);
+  grid[0][1] = puzzle.solution[0][1];
+  const v = validateGrid(grid, puzzle.clues);
+  assert.equal(v.hasErrors, false);
+});
+
+test('öğretici Adım 6 tüm adımları geçerli ve son tahtası geçerli Latin karesi', () => {
+  assert.equal(hasUniqueSolution(TUTORIAL_GUIDED_CLUES, 4), true);
+  for (let i = 0; i < TUTORIAL_GUIDED_STEPS.length; i++) {
+    const v = validateGrid(TUTORIAL_GUIDED_STEPS[i].grid, TUTORIAL_GUIDED_CLUES);
+    assert.equal(v.hasErrors, false, `Öğretici adım ${i + 1} hata içeriyor`);
+  }
+  const finalGrid = TUTORIAL_GUIDED_STEPS[TUTORIAL_GUIDED_STEPS.length - 1].grid;
+  assert.equal(isValidLatinSquare(finalGrid, 4), true);
+  assert.equal(validateGrid(finalGrid, TUTORIAL_GUIDED_CLUES).isSolved, true);
 });
 
 test('çakışma tespiti — satır ve sütun tekrarı + kenar ipucu ihlali', () => {
@@ -95,19 +184,49 @@ test('çözücü — tek çözüm, çoklu çözüm ve çözümsüz tahtaları ay
   assert.equal(hasUniqueSolution(fullClues, 4), true);
 });
 
-test('katalogdaki 120 bulmacanın tamamı tek çözümlü, benzersiz ve ipuçları tutarlı', () => {
+test('katalogdaki 120 bulmacanın tamamı tek çözümlü, kalibre zorluklu ve ipuçları eksiltilmiş', () => {
   const catalog = getCatalogPuzzles();
   assert.equal(catalog.length, 120);
 
   const signatures = new Set<string>();
+  const tierScores = new Map<string, number[]>();
+
   for (const p of catalog) {
     assert.equal(isValidLatinSquare(p.solution, p.size), true, `${p.id} Latin karesi geçersiz`);
     assert.equal(cluesMatchSolution(p.clues, p.solution), true, `${p.id} ipuçları çözümle uyuşmuyor`);
     assert.equal(hasUniqueSolution(p.clues, p.size), true, `${p.id} tek çözümlü değil`);
     assert.equal(signatures.has(p.signature), false, `${p.id} tekrar eden imza`);
     signatures.add(p.signature);
+    assert.ok(
+      p.metrics.clueCount < p.metrics.maxClues,
+      `${p.id} tam dolu (${p.metrics.clueCount}/${p.metrics.maxClues}) bırakılmış`
+    );
+    assert.equal(
+      classifyDifficulty(p.size, p.metrics),
+      p.difficulty,
+      `${p.id} etiketli zorluk (${p.difficulty}) metrikle (${classifyDifficulty(p.size, p.metrics)}) uyuşmuyor`
+    );
+    const key = `${p.size}-${p.difficulty}`;
+    const arr = tierScores.get(key) ?? [];
+    arr.push(p.metrics.score);
+    tierScores.set(key, arr);
+
     const v = validateGrid(p.solution, p.clues);
     assert.equal(v.isSolved, true, `${p.id} çözümü doğrulayıcıdan geçmedi`);
+  }
+
+  for (const size of [4, 5, 6] as BoardSize[]) {
+    const diffs = DIFFICULTIES_BY_SIZE[size];
+    const avgs = diffs.map((d) => {
+      const list = tierScores.get(`${size}-${d}`) ?? [];
+      return list.reduce((a, b) => a + b, 0) / list.length;
+    });
+    for (let i = 1; i < avgs.length; i++) {
+      assert.ok(
+        avgs[i] > avgs[i - 1],
+        `${size}×${size} kademeleri monoton artmıyor: ${avgs.join(' -> ')}`
+      );
+    }
   }
 });
 
@@ -121,7 +240,7 @@ test('üretici — 4×4, 5×5 ve 6×6 için tüm zorluklarda geçerli ve tek ç�
         difficulty: diff,
         seed: size * 555 + diff.length * 73,
         excludedSignatures: seen,
-        maxAttempts: 12,
+        maxAttempts: 24,
       });
       assert.equal(p.size, size);
       assert.equal(isValidLatinSquare(p.solution, size), true);
@@ -131,11 +250,12 @@ test('üretici — 4×4, 5×5 ve 6×6 için tüm zorluklarda geçerli ve tek ç�
       seen.add(p.signature);
       const metrics = analyzeDifficulty(p.clues, size);
       assert.ok(metrics.score >= 1);
+      assert.ok(metrics.clueCount < metrics.maxClues);
     }
   }
 });
 
-test('4 kademeli ipucu sistemi aşamalı Türkçe rehberlik sağlar', () => {
+test('4 kademeli ipucu sistemi 4×4 ve 6×6 Usta tahtalarda yön ve aday rehberliği sağlar', () => {
   const puzzle = getCatalogPuzzles()[0];
   const empty = createEmptyGrid(puzzle.size);
   const h1 = generateHint(empty, puzzle.clues, puzzle.solution, 1);
@@ -153,6 +273,14 @@ test('4 kademeli ipucu sistemi aşamalı Türkçe rehberlik sağlar', () => {
   assert.equal(h4.tier, 4);
   assert.ok(h4.highlightCell !== null);
   assert.equal(h4.suggestedValue, puzzle.solution[h4.highlightCell.row][h4.highlightCell.col]);
+
+  const master = getCatalogByFilter(6, 'master')[0];
+  const empty6 = createEmptyGrid(6);
+  const mh2 = generateHint(empty6, master.clues, master.solution, 2);
+  const mh4 = generateHint(empty6, master.clues, master.solution, 4);
+  assert.ok(mh2.highlightRow !== null || mh2.highlightCol !== null);
+  assert.ok(mh4.highlightCell !== null);
+  assert.equal(mh4.suggestedValue, master.solution[mh4.highlightCell.row][mh4.highlightCell.col]);
 });
 
 test('özel bulmaca doğrulayıcısı çoklu çözümü ve hatalı biçimi reddeder', () => {
@@ -183,7 +311,7 @@ test('özel bulmaca doğrulayıcısı çoklu çözümü ve hatalı biçimi redde
   }
 });
 
-test('3 yıldız kuralı ve tercihleri koruyan ilerleme sıfırlaması', () => {
+test('3 yıldız kuralı, günlük görev kaydı ve tercihleri koruyan ilerleme sıfırlaması', () => {
   assert.equal(calculateStars(100, 90, 0), 3);
   assert.equal(calculateStars(100, 120, 0), 2);
   assert.equal(calculateStars(100, 90, 1), 2);
@@ -202,9 +330,18 @@ test('3 yıldız kuralı ve tercihleri koruyan ilerleme sıfırlaması', () => {
   progress.preferences.studioTheme = 'sapphire';
   progress.preferences.soundProfile = 'crystal';
   const puzzle = getCatalogPuzzles()[0];
-  progress = recordPuzzleCompletion(progress, puzzle, 45, 16, 0);
-  saveProgress(progress, store);
 
+  // Normal bulmaca tamamlama günlük tarih listesini işaretlememeli
+  progress = recordPuzzleCompletion(progress, puzzle, 45, 16, 0);
+  assert.equal(progress.dailyCompletedDates.length, 0);
+
+  // Yalnızca günlük görev tamamlaması bugünü eklemeli
+  progress = recordPuzzleCompletion(progress, puzzle, 40, 16, 0, { isDaily: true });
+  assert.equal(progress.dailyCompletedDates.length, 1);
+  assert.equal(progress.dailyCompletedDates[0], getLocalDateKey());
+  assert.equal(computeDailyStreak(progress.dailyCompletedDates), 1);
+
+  saveProgress(progress, store);
   assert.ok(mem.has(STORAGE_KEY));
   const loaded = loadProgress(store);
   assert.equal(loaded.records[puzzle.id].stars, 3);
@@ -212,6 +349,7 @@ test('3 yıldız kuralı ve tercihleri koruyan ilerleme sıfırlaması', () => {
 
   const reset = resetPlayerProgress(loaded, true);
   assert.equal(Object.keys(reset.records).length, 0);
+  assert.equal(reset.dailyCompletedDates.length, 0);
   assert.equal(reset.preferences.studioTheme, 'sapphire');
   assert.equal(reset.preferences.soundProfile, 'crystal');
 });

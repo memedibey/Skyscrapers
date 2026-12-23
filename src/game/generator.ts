@@ -66,24 +66,33 @@ function cloneClues(clues: Clues): Clues {
   };
 }
 
+const DIFFICULTY_RANK: Record<DifficultyId, number> = {
+  beginner: 0,
+  easy: 1,
+  medium: 2,
+  hard: 3,
+  expert: 4,
+  master: 5,
+};
+
 function targetEmptyRatioRange(size: BoardSize, difficulty: DifficultyId): [number, number] {
   if (size === 4) {
-    if (difficulty === 'beginner') return [0.06, 0.25];
+    if (difficulty === 'beginner') return [0.125, 0.28];
     if (difficulty === 'easy') return [0.22, 0.44];
     if (difficulty === 'medium') return [0.35, 0.56];
-    return [0.45, 0.72];
+    return [0.48, 0.75];
   }
   if (size === 5) {
-    if (difficulty === 'easy') return [0.1, 0.3];
-    if (difficulty === 'medium') return [0.25, 0.46];
-    if (difficulty === 'hard') return [0.38, 0.6];
+    if (difficulty === 'easy') return [0.1, 0.25];
+    if (difficulty === 'medium') return [0.24, 0.42];
+    if (difficulty === 'hard') return [0.36, 0.56];
     return [0.5, 0.72];
   }
   // 6x6
-  if (difficulty === 'medium') return [0.1, 0.28];
-  if (difficulty === 'hard') return [0.25, 0.46];
-  if (difficulty === 'expert') return [0.38, 0.58];
-  return [0.48, 0.7];
+  if (difficulty === 'medium') return [0.12, 0.3];
+  if (difficulty === 'hard') return [0.22, 0.44];
+  if (difficulty === 'expert') return [0.36, 0.58];
+  return [0.48, 0.72];
 }
 
 export interface GenerateOptions {
@@ -105,111 +114,151 @@ export function generatePuzzle(options: GenerateOptions): PuzzleDefinition {
     difficulty,
     seed = Math.floor(Math.random() * 2_000_000_000),
     excludedSignatures = new Set<string>(),
-    maxAttempts = size === 6 ? 28 : 40,
+    maxAttempts = size === 6 ? 48 : 42,
   } = options;
 
   const rand = mulberry32(seed);
   const maxClues = size * 4;
   const [minEmptyRatio, maxEmptyRatio] = targetEmptyRatioRange(size, difficulty);
-  const targetEmptyMin = Math.floor(maxClues * minEmptyRatio);
-  const targetEmptyMax = Math.ceil(maxClues * maxEmptyRatio);
+  const minEmptyFloor = size === 4 ? (difficulty === 'beginner' ? 1 : 3) : 2;
+  const targetEmptyMin = Math.max(minEmptyFloor, Math.floor(maxClues * minEmptyRatio));
+  const targetEmptyMax = Math.max(targetEmptyMin, Math.ceil(maxClues * maxEmptyRatio));
+  const targetRank = DIFFICULTY_RANK[difficulty];
   const isHarder =
     difficulty === 'hard' || difficulty === 'expert' || difficulty === 'master';
 
   let bestCandidate: PuzzleDefinition | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestScorePenalty = Number.POSITIVE_INFINITY;
 
   const dirs: Direction[] = ['top', 'bottom', 'left', 'right'];
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const solution = generateLatinSquare(size, rand);
-    const clues = cloneClues(computeAllClues(solution));
+    const baseClues = computeAllClues(solution);
 
     // Özellikle 6×6'da bazı tam dolu ipucu setleri bile birden fazla çözüme izin verebilir;
     // ipucu azaltmaya geçmeden önce başlangıç tahtasının kesin tek çözümlü olduğunu doğrula.
-    if (!hasUniqueSolution(clues, size)) continue;
+    if (!hasUniqueSolution(baseClues, size)) continue;
 
-    // Zorluk hedefine göre hangi ipuçlarının önce kaldırılacağını belirle
-    const slots: { dir: Direction; index: number; weight: number }[] = [];
-    for (const dir of dirs) {
-      for (let i = 0; i < size; i++) {
-        const val = clues[dir][i] ?? 0;
-        let w = rand();
-        if (isHarder && (val === 1 || val === size)) {
-          // Zor bulmacalarda doğrudan 1/N ipuçlarını önce kaldırmaya çalış
-          w += 1.25;
-        } else if (!isHarder && (val === 1 || val === size)) {
-          // Başlangıç/Kolay bulmacalarda öğretici 1/N ipuçlarını koru
-          w -= 0.75;
+    // Aynı geçerli Latin karesi üzerinde 2 farklı kaldırma sırası deneyerek hedef zorluğu yakala
+    const passes = size >= 5 ? 2 : 1;
+    for (let pass = 0; pass < passes; pass++) {
+      const clues = cloneClues(baseClues);
+      const slots: { dir: Direction; index: number; weight: number }[] = [];
+      for (const dir of dirs) {
+        for (let i = 0; i < size; i++) {
+          const val = clues[dir][i] ?? 0;
+          let w = rand();
+          if (isHarder && (val === 1 || val === size)) {
+            w += 1.25;
+          } else if (!isHarder && (val === 1 || val === size)) {
+            w -= 0.75;
+          }
+          slots.push({ dir, index: i, weight: w });
         }
-        slots.push({ dir, index: i, weight: w });
       }
-    }
-    slots.sort((a, b) => b.weight - a.weight);
+      slots.sort((a, b) => b.weight - a.weight);
 
-    const desiredEmpty =
-      targetEmptyMin + Math.floor(rand() * (Math.max(1, targetEmptyMax - targetEmptyMin + 1)));
-    let removed = 0;
+      const desiredEmpty =
+        targetEmptyMin +
+        Math.floor(rand() * Math.max(1, targetEmptyMax - targetEmptyMin + 1));
+      const hardCap = Math.min(maxClues - 2, Math.max(targetEmptyMax + 4, desiredEmpty + 3));
 
-    for (const slot of slots) {
-      if (removed >= desiredEmpty) break;
-      const prev = clues[slot.dir][slot.index];
-      if (prev === null) continue;
-      clues[slot.dir][slot.index] = null;
-      if (hasUniqueSolution(clues, size)) {
+      let removed = 0;
+      let exactHit: PuzzleDefinition | null = null;
+
+      for (const slot of slots) {
+        if (removed >= hardCap && exactHit) break;
+        const prev = clues[slot.dir][slot.index];
+        if (prev === null) continue;
+        clues[slot.dir][slot.index] = null;
+        if (!hasUniqueSolution(clues, size)) {
+          clues[slot.dir][slot.index] = prev;
+          continue;
+        }
         removed++;
-      } else {
-        clues[slot.dir][slot.index] = prev;
+
+        if (removed < minEmptyFloor) continue;
+
+        const signature = getCanonicalSignature(size, clues);
+        if (excludedSignatures.has(signature)) continue;
+
+        const metrics = analyzeDifficulty(clues, size);
+        const actualDifficulty = classifyDifficulty(size, metrics);
+        const actualRank = DIFFICULTY_RANK[actualDifficulty];
+
+        const candidate: PuzzleDefinition = {
+          id: options.id ?? `gen-${size}x${size}-${difficulty}-${seed}-${attempt}`,
+          title: options.title ?? `${size}×${size} · Üretilmiş Bulmaca`,
+          size,
+          difficulty,
+          source: 'generated',
+          clues: cloneClues(clues),
+          solution,
+          parSeconds: computeParSeconds(size, difficulty),
+          signature,
+          metrics,
+        };
+
+        if (actualDifficulty === difficulty) {
+          exactHit = candidate;
+          if (removed >= desiredEmpty) {
+            return exactHit;
+          }
+        } else if (actualRank > targetRank) {
+          if (exactHit) return exactHit;
+          // Hedef zorluğu aştıysak önceki/en yakın adayı kaydet ve bu geçişi durdur
+          const rankDiff = actualRank - targetRank;
+          const penalty = rankDiff * 40 + Math.abs(metrics.emptyClues - desiredEmpty);
+          if (penalty < bestScorePenalty) {
+            bestScorePenalty = penalty;
+            bestCandidate = candidate;
+          }
+          break;
+        } else {
+          const rankDiff = targetRank - actualRank;
+          const penalty = rankDiff * 40 + Math.abs(metrics.emptyClues - desiredEmpty);
+          if (penalty < bestScorePenalty) {
+            bestScorePenalty = penalty;
+            bestCandidate = candidate;
+          }
+        }
       }
-    }
 
-    const signature = getCanonicalSignature(size, clues);
-    if (excludedSignatures.has(signature)) continue;
-
-    // Son güvenlik kapısı: tam olarak 1 çözüm doğrulaması
-    if (!hasUniqueSolution(clues, size)) continue;
-
-    const metrics = analyzeDifficulty(clues, size);
-    const actualDifficulty = classifyDifficulty(size, metrics);
-
-    const candidate: PuzzleDefinition = {
-      id: options.id ?? `gen-${size}x${size}-${difficulty}-${seed}-${attempt}`,
-      title: options.title ?? `${size}×${size} · Üretilmiş Bulmaca`,
-      size,
-      difficulty,
-      source: 'generated',
-      clues,
-      solution,
-      parSeconds: computeParSeconds(size, difficulty),
-      signature,
-      metrics,
-    };
-
-    if (actualDifficulty === difficulty) {
-      return candidate;
-    }
-
-    // Tam eşleşmezse hedef boşluk ve zorluğa en yakın geçerli tek çözümlü adayı sakla
-    const midEmpty = (targetEmptyMin + targetEmptyMax) / 2;
-    const dist =
-      Math.abs(metrics.emptyClues - midEmpty) * 2 +
-      (metrics.logicSolved === (difficulty !== 'master' && difficulty !== 'expert') ? 0 : 12);
-
-    if (dist < bestDistance) {
-      bestDistance = dist;
-      bestCandidate = candidate;
+      if (exactHit) return exactHit;
     }
   }
 
   if (bestCandidate) return bestCandidate;
 
-  // Garantili tek çözümlü yedek üretim: kesinlikle hasUniqueSolution === true olan ilk tahtayı bul
-  for (let tries = 0; tries < 200; tries++) {
+  // Garantili tek çözümlü yedek üretim: mümkün olduğunca ipucu kaldırarak tek çözümlü bulmaca döndür
+  for (let tries = 0; tries < 240; tries++) {
     const fallbackSol = generateLatinSquare(size, rand);
-    const fallbackClues = computeAllClues(fallbackSol);
+    const fallbackClues = cloneClues(computeAllClues(fallbackSol));
+    if (!hasUniqueSolution(fallbackClues, size)) continue;
+
+    const slots: { dir: Direction; index: number; weight: number }[] = [];
+    for (const dir of dirs) {
+      for (let i = 0; i < size; i++) {
+        slots.push({ dir, index: i, weight: rand() });
+      }
+    }
+    slots.sort((a, b) => b.weight - a.weight);
+
+    let removed = 0;
+    for (const slot of slots) {
+      if (removed >= targetEmptyMax) break;
+      const prev = fallbackClues[slot.dir][slot.index];
+      fallbackClues[slot.dir][slot.index] = null;
+      if (hasUniqueSolution(fallbackClues, size)) {
+        removed++;
+      } else {
+        fallbackClues[slot.dir][slot.index] = prev;
+      }
+    }
+
     const fallbackSig = getCanonicalSignature(size, fallbackClues);
     if (excludedSignatures.has(fallbackSig)) continue;
-    if (!hasUniqueSolution(fallbackClues, size)) continue;
     const fallbackMetrics = analyzeDifficulty(fallbackClues, size);
     return {
       id: options.id ?? `gen-${size}x${size}-${difficulty}-${seed}-fb-${tries}`,

@@ -180,22 +180,50 @@ export function saveProgress(
   }
 }
 
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function computeDailyStreak(
+  dailyCompletedDates: readonly string[],
+  now = new Date()
+): number {
+  if (!dailyCompletedDates.length) return 0;
+  const set = new Set(dailyCompletedDates);
+  const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!set.has(getLocalDateKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  let streak = 0;
+  while (set.has(getLocalDateKey(cursor))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
 export function recordPuzzleCompletion(
   prev: PlayerProgress,
   puzzle: PuzzleDefinition,
   elapsedSeconds: number,
   moves: number,
-  hintsUsed: number
+  hintsUsed: number,
+  options?: { isDaily?: boolean }
 ): PlayerProgress {
   const stars = calculateStars(puzzle.parSeconds, elapsedSeconds, hintsUsed);
   const existing = prev.records[puzzle.id];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateKey();
 
   const seenSet = new Set(prev.seenSignatures);
   seenSet.add(puzzle.signature);
 
   const dailySet = new Set(prev.dailyCompletedDates);
-  dailySet.add(today);
+  if (options?.isDaily) {
+    dailySet.add(today);
+  }
 
   return {
     ...prev,

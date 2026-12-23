@@ -484,29 +484,44 @@ export function generateHint(
     };
   }
 
-  // Boş ama yanlış yerleştirilmiş bir hücre varsa, kullanıcıya nazikçe yönlendir
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      if (grid[r][c] !== 0 && grid[r][c] !== solution[r][c]) {
-        return {
-          tier,
-          title: tier === 1 ? 'İlerleyişte küçük bir sapma var' : 'Bir hücre yeniden değerlendirilmeli',
-          message:
-            tier === 1
-              ? 'Şu ana kadar kural ihlali görünmese de yerleştirdiğin binalardan en az biri tek çözüme götürmüyor.'
-              : tier === 2
-              ? `${r + 1}. satır ve ${c + 1}. sütun kesişimini kenar ipuçlarıyla birlikte tekrar gözden geçir.`
-              : tier === 3
-              ? `(${r + 1}. satır, ${c + 1}. sütun) hücresinde ${grid[r][c]} yerine başka bir yükseklik denenmeli.`
-              : `(${r + 1}. satır, ${c + 1}. sütun) hücresine ${solution[r][c]} katlı bina yerleştirilmeli.`,
-          highlightRow: tier >= 2 ? r : null,
-          highlightCol: tier >= 2 ? c : null,
-          highlightDirection: null,
-          highlightCell: tier >= 3 ? { row: r, col: c } : null,
-          candidates: tier >= 3 ? [solution[r][c]] : [],
-          suggestedValue: tier >= 4 ? solution[r][c] : null,
-          isConflictFix: true,
-        };
+  // Mevcut tahtadan hâlâ geçerli bir çözüm mümkün mü kontrol et (çok çözümlü/özel senaryolarda yanlış bayrak önler)
+  const branchCheck = solveSkyscrapers(clues, n, 1, grid);
+  const activeSolution = branchCheck.solutions[0] ?? solution;
+
+  if (branchCheck.solutions.length === 0) {
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (grid[r][c] !== 0 && grid[r][c] !== solution[r][c]) {
+          const lineDir =
+            clues.left[r] !== null
+              ? 'left'
+              : clues.right[r] !== null
+              ? 'right'
+              : clues.top[c] !== null
+              ? 'top'
+              : clues.bottom[c] !== null
+              ? 'bottom'
+              : null;
+          return {
+            tier,
+            title: tier === 1 ? 'İlerleyişte küçük bir sapma var' : 'Bir hücre yeniden değerlendirilmeli',
+            message:
+              tier === 1
+                ? 'Şu ana kadar kural ihlali görünmese de yerleştirdiğin binalardan en az biri tek çözüme götürmüyor.'
+                : tier === 2
+                ? `${r + 1}. satır ve ${c + 1}. sütun kesişimini kenar ipuçlarıyla birlikte tekrar gözden geçir.`
+                : tier === 3
+                ? `(${r + 1}. satır, ${c + 1}. sütun) hücresinde ${grid[r][c]} yerine başka bir yükseklik denenmeli.`
+                : `(${r + 1}. satır, ${c + 1}. sütun) hücresine ${solution[r][c]} katlı bina yerleştirilmeli.`,
+            highlightRow: tier >= 2 ? r : null,
+            highlightCol: tier >= 2 ? c : null,
+            highlightDirection: tier >= 2 ? lineDir : null,
+            highlightCell: tier >= 3 ? { row: r, col: c } : null,
+            candidates: tier >= 3 ? [solution[r][c]] : [],
+            suggestedValue: tier >= 4 ? solution[r][c] : null,
+            isConflictFix: true,
+          };
+        }
       }
     }
   }
@@ -515,14 +530,21 @@ export function generateHint(
   const domains = createInitialDomains(n, grid);
   const perms = getPermutations(n);
 
-  // 1) Doğrudan tek adaylı bir mantıksal adım bul (1/N ipuçları veya tek kalan satır/sütun)
   let targetR = -1;
   let targetC = -1;
   let targetDir: Direction | null = null;
   let targetReason = '';
   let targetCandidates: number[] = [];
 
-  // Önce '1' veya 'N' doğrudan ipucundan doldurulmamış hücre ara
+  const pickBestDirForCell = (r: number, c: number): Direction | null => {
+    if (clues.left[r] !== null) return 'left';
+    if (clues.right[r] !== null) return 'right';
+    if (clues.top[c] !== null) return 'top';
+    if (clues.bottom[c] !== null) return 'bottom';
+    return null;
+  };
+
+  // 1) Doğrudan '1' veya 'N' ipucundan doldurulmamış hücre ara
   const dirs: Direction[] = ['left', 'right', 'top', 'bottom'];
   for (const dir of dirs) {
     for (let i = 0; i < n; i++) {
@@ -556,9 +578,8 @@ export function generateHint(
     if (targetR !== -1) break;
   }
 
-  // Bulunamadıysa yay-tutarlılığıyla tek hücreyi belirle
+  // 2) Tek satır permütasyon daraltması
   if (targetR === -1) {
-    // Tek satır/sütun permütasyon daraltması
     for (let r = 0; r < n; r++) {
       const lc = clues.left[r];
       const rc = clues.right[r];
@@ -582,7 +603,7 @@ export function generateHint(
         if (popcount(nextMask) === 1) {
           targetR = r;
           targetC = c;
-          targetDir = lc !== null ? 'left' : rc !== null ? 'right' : null;
+          targetDir = lc !== null ? 'left' : rc !== null ? 'right' : pickBestDirForCell(r, c);
           targetCandidates = maskToValues(nextMask, n);
           targetReason = `${r + 1}. satırdaki mevcut binalar ve kenar ipuçları birlikte değerlendirildiğinde bu hücrede tek bir olasılık kalıyor.`;
           break;
@@ -592,6 +613,7 @@ export function generateHint(
     }
   }
 
+  // 3) Tek sütun permütasyon daraltması
   if (targetR === -1) {
     for (let c = 0; c < n; c++) {
       const tc = clues.top[c];
@@ -616,7 +638,7 @@ export function generateHint(
         if (popcount(nextMask) === 1) {
           targetR = r;
           targetC = c;
-          targetDir = tc !== null ? 'top' : bc !== null ? 'bottom' : null;
+          targetDir = tc !== null ? 'top' : bc !== null ? 'bottom' : pickBestDirForCell(r, c);
           targetCandidates = maskToValues(nextMask, n);
           targetReason = `${c + 1}. sütundaki mevcut binalar ve kenar ipuçları birlikte değerlendirildiğinde bu hücrede tek bir olasılık kalıyor.`;
           break;
@@ -626,7 +648,7 @@ export function generateHint(
     }
   }
 
-  // Hâlâ bulunamadıysa en dar alanlı boş hücreyi seç
+  // 4) Çok turlu yay-tutarlılığı (zincirleme eleme) ile en dar / tek adaylı boş hücreyi bul
   if (targetR === -1) {
     propagateDomains(domains, clues, n);
     let bestCount = n + 1;
@@ -638,8 +660,12 @@ export function generateHint(
           bestCount = cnt;
           targetR = r;
           targetC = c;
+          targetDir = pickBestDirForCell(r, c);
           targetCandidates = maskToValues(domains[r][c], n);
-          targetReason = `${r + 1}. satır ile ${c + 1}. sütunun kesişiminde olasılıkları daraltarak ilerleyebilirsin.`;
+          targetReason =
+            cnt === 1
+              ? `Satır ve sütun ipuçları birlikte elendiğinde (${r + 1}. satır, ${c + 1}. sütun) hücresinde tek bir olasılık kalıyor.`
+              : `${r + 1}. satır ile ${c + 1}. sütunun kesişiminde olasılıkları daraltarak ilerleyebilirsin.`;
         }
       }
     }
@@ -660,19 +686,19 @@ export function generateHint(
     };
   }
 
-  const solVal = solution[targetR][targetC];
+  const solVal = activeSolution[targetR][targetC];
   if (targetCandidates.length === 0) targetCandidates = [solVal];
 
   const isRowDir = targetDir === 'left' || targetDir === 'right';
   const isColDir = targetDir === 'top' || targetDir === 'bottom';
 
   if (tier === 1) {
+    const activeClueVal = targetDir ? clues[targetDir][isColDir ? targetC : targetR] : null;
     return {
       tier: 1,
       title: '1. Aşama · Genel Yönlendirme',
       message:
-        clues[targetDir ?? 'left'][isColDir ? targetC : targetR] === 1 ||
-        clues[targetDir ?? 'left'][isColDir ? targetC : targetR] === n
+        activeClueVal === 1 || activeClueVal === n
           ? `Kenarlardaki 1 ve ${n} ipuçları doğrudan yerleşim sağlar. Önce bu uç ipuçlarına bak.`
           : 'Satır ve sütundaki eksik sayıları kenar ipuçlarıyla birlikte eleyerek tek olasılık kalan hücreyi ara.',
       highlightRow: null,

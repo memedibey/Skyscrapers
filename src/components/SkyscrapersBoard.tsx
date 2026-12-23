@@ -390,6 +390,9 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
             <span aria-hidden="true" />
           ) : (
             <>
+              {isTightClue && (
+                <span aria-hidden="true" className="absolute -inset-1.5" />
+              )}
               <span className="leading-none">{value}</span>
               {isViolated && (
                 <span
@@ -656,7 +659,12 @@ export const SkyscrapersBoard: React.FC<SkyscrapersBoardProps> = ({
                     glowShadow = `0 0 0 1px ${theme.sliderFrom}44`;
                   } else if (isHintLine) {
                     borderColor = theme.sliderVia;
-                  } else if (isRowDone && isColDone && !isClueConflict) {
+                  } else if (isClueConflict) {
+                    borderColor = 'rgba(245, 158, 11, 0.72)';
+                    borderWidth = '1.5px';
+                    glowShadow =
+                      'inset 0 0 0 1px rgba(245, 158, 11, 0.22), inset 0 2px 6px rgba(245, 158, 11, 0.12)';
+                  } else if (isRowDone && isColDone) {
                     borderColor = theme.semantic.successIcon;
                     borderWidth = '1.5px';
                   }

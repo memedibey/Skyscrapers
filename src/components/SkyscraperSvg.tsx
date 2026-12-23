@@ -187,24 +187,27 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
       };
     }, [palette.pattern, seed, height, maxHeight, floors, hasSetback, isMaxTower, fx, fwBase, frX, bodyTopY, baseY, tierH]);
 
-    // Rafine ışık ve malzeme tonları (vitray ve koyu temalarda camlar canlı parlar!)
+    // Rafine ışık ve malzeme tonları (1. kat dahil tüm tonlar beyazlaşmadan net ayrışır!)
     const litGlass = isLightBoard
-      ? blendHex(tone.windowLit, '#FFE599', 0.44)
-      : blendHex(tone.windowLit, '#FFF8D6', 0.62);
+      ? blendHex(tone.windowLit, '#FFE28A', 0.42)
+      : blendHex(tone.windowLit, '#FFF6CC', 0.56);
     const darkGlass = isStained
-      ? blendHex(tone.highlight, tone.fill, 0.34)
+      ? blendHex(tone.highlight, tone.fill, 0.26)
       : isLightBoard
-      ? blendHex(tone.edge, '#26303D', 0.36)
-      : blendHex(tone.fillMid, tone.highlight, 0.16);
+      ? blendHex(tone.stroke, '#1C2430', 0.42)
+      : blendHex(tone.fillMid, tone.stroke, 0.34);
     const slabGroove = isLightBoard
-      ? blendHex(tone.stroke, '#100B06', 0.38)
-      : blendHex(tone.stroke, tone.edge, 0.42);
-    const slabLip = blendHex(tone.highlight, '#FFFFFF', 0.56);
-    const frontLight = blendHex(tone.fill, tone.highlight, 0.34);
-    const frontShade = blendHex(tone.fillMid, tone.edge, 0.16);
+      ? blendHex(tone.stroke, '#100B06', 0.42)
+      : blendHex(tone.stroke, '#080604', 0.45);
+    const outerStroke = isLightBoard
+      ? blendHex(tone.stroke, '#120C07', 0.26)
+      : blendHex(tone.highlight, tone.fill, 0.42);
+    const slabLip = blendHex(tone.highlight, '#FFFFFF', 0.48);
+    const frontLight = blendHex(tone.fill, tone.highlight, 0.16);
+    const frontShade = blendHex(tone.fillMid, tone.edge, 0.22);
     const accentTrim = isMaxTower
-      ? blendHex(litGlass, '#FFE299', 0.55)
-      : blendHex(tone.highlight, '#FFFFFF', 0.34);
+      ? blendHex(litGlass, '#FFE299', 0.48)
+      : blendHex(tone.highlight, '#FFFFFF', 0.24);
 
     // İsteğe bağlı çatı numarası kontrastı
     const numLum = relativeLum(blendHex(tone.highlight, tone.fill, 0.45));
@@ -691,9 +694,9 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
           </linearGradient>
 
           <linearGradient id={roofGradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={blendHex(tone.highlight, '#FFFFFF', 0.34)} />
+            <stop offset="0%" stopColor={blendHex(tone.highlight, '#FFFFFF', 0.16)} />
             <stop offset="55%" stopColor={tone.highlight} />
-            <stop offset="100%" stopColor={tone.fill} />
+            <stop offset="100%" stopColor={tone.fillMid} />
           </linearGradient>
 
           <linearGradient id={sideGradId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -839,8 +842,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
         <polygon
           points={lowerSidePts}
           fill={`url(#${sideGradId})`}
-          stroke={tone.stroke}
-          strokeWidth="0.92"
+          stroke={outerStroke}
+          strokeWidth="0.98"
           strokeLinejoin="round"
         />
         {Array.from({ length: hasSetback ? setbackFloorStart : floors }, (_, f) => {
@@ -954,8 +957,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
           height={mainBodyH}
           rx="0.9"
           fill={`url(#${frontGradId})`}
-          stroke={tone.stroke}
-          strokeWidth="0.95"
+          stroke={outerStroke}
+          strokeWidth="1.0"
         />
         <g clipPath={`url(#${mainClipId})`}>
           {/* Köşe mimari pilastr gölgeleri */}
@@ -1011,8 +1014,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
         <polygon
           points={lowerRoofPts}
           fill={`url(#${roofGradId})`}
-          stroke={tone.stroke}
-          strokeWidth="0.9"
+          stroke={outerStroke}
+          strokeWidth="0.95"
           strokeLinejoin="round"
         />
 
@@ -1091,8 +1094,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
             <polygon
               points={upperSidePts}
               fill={`url(#${sideGradId})`}
-              stroke={tone.stroke}
-              strokeWidth="0.88"
+              stroke={outerStroke}
+              strokeWidth="0.95"
               strokeLinejoin="round"
             />
             {/* Üst setback sağ yan perspektif pencere */}
@@ -1128,8 +1131,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
               height={tierH}
               rx="0.8"
               fill={`url(#${frontGradId})`}
-              stroke={tone.stroke}
-              strokeWidth="0.9"
+              stroke={outerStroke}
+              strokeWidth="0.95"
             />
             <g clipPath={`url(#${topClipId})`}>
               <rect x={topFx} y={bodyTopY} width={2.2} height={tierH} fill={tone.highlight} opacity="0.28" />
@@ -1141,8 +1144,8 @@ export const SkyscraperSvg: React.FC<SkyscraperSvgProps> = React.memo(
             <polygon
               points={upperRoofPts}
               fill={`url(#${roofGradId})`}
-              stroke={tone.stroke}
-              strokeWidth="0.88"
+              stroke={outerStroke}
+              strokeWidth="0.95"
               strokeLinejoin="round"
             />
           </g>

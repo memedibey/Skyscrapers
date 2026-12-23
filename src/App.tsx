@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   Grid3X3,
@@ -16,20 +17,20 @@ import {
   Minimize2,
   Palette,
   Pause,
+  RotateCcw,
+  Shuffle,
   Sparkles,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { ActionBar, BrushLockToggle, HeightRack, ModeSwitch, type PlacementToolMode } from './components/ActionControls';
 import { BrandLogo } from './components/BrandLogo';
 import { ConfirmModal, PauseModal, VictoryModal } from './components/GameModals';
-import { PuzzleCatalogModal } from './components/PuzzleCatalogModal';
-import { SettingsDrawer } from './components/SettingsDrawer';
 import { type ClueHoverInfo, SkyscrapersBoard } from './components/SkyscrapersBoard';
 import { SkyscraperSvg } from './components/SkyscraperSvg';
 import { StudioBackdrop } from './components/StudioBackdrop';
 import { TitleScreen } from './components/TitleScreen';
-import { TutorialModal } from './components/TutorialModal';
 import { audioEngine, SOUND_PROFILE_ORDER } from './core/audio';
 import { triggerHaptic } from './core/haptics';
 import {
@@ -55,6 +56,8 @@ import { generatePuzzle } from './game/generator';
 import {
   addCustomPuzzle,
   calculateStars,
+  computeDailyStreak,
+  getLocalDateKey,
   loadProgress,
   markSeenSignature,
   recordPuzzleCompletion,
@@ -62,7 +65,17 @@ import {
   saveProgress,
 } from './game/progress';
 import { cloneGrid, createEmptyGrid, validateGrid } from './game/rules';
-import { generateHint } from './game/solver';
+import { generateHint, solveSkyscrapers } from './game/solver';
+
+const PuzzleCatalogModal = lazy(() =>
+  import('./components/PuzzleCatalogModal').then((m) => ({ default: m.PuzzleCatalogModal }))
+);
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer }))
+);
+const TutorialModal = lazy(() =>
+  import('./components/TutorialModal').then((m) => ({ default: m.TutorialModal }))
+);
 import {
   type BoardSize,
   cellKey,
@@ -122,8 +135,9 @@ function computeViewportLayout(
   let cellSize = 72;
   if (isLandscapeDock) {
     const isShortPhone = vh < 540;
-    const leftPanelW = isShortPhone ? 82 : 98;
-    const sideOverhead = leftPanelW + (isShortPhone ? 20 : 32) + fixedBoardFrame;
+    const leftPanelW = isShortPhone ? 118 : 98;
+    const rightStatusW = vw >= 768 ? 194 : 0;
+    const sideOverhead = leftPanelW + rightStatusW + (isShortPhone ? 20 : 32) + fixedBoardFrame;
     const verticalChrome = (isFullscreen ? (isShortPhone ? 102 : 114) : isShortPhone ? 120 : 138) + fixedBoardFrame;
     cellSize = Math.max(
       28,
@@ -257,6 +271,8 @@ export default function App() {
   const [showInfoPopover, setShowInfoPopover] = useState(false);
   const [confirmReveal, setConfirmReveal] = useState(false);
   const [showVictoryModal, setShowVictoryModal] = useState(false);
+  const [solutionRevealed, setSolutionRevealed] = useState(false);
+  const [isDailySession, setIsDailySession] = useState(false);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const isFullscreen = nativeFullscreen || zenFullscreen;
@@ -352,16 +368,16 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Zamanlayıcı (yalnızca aktif oynarken)
+  const validation = useMemo(() => validateGrid(grid, puzzle.clues), [grid, puzzle.clues]);
+
+  // Zamanlayıcı (yalnızca çözülmemiş aktif oyunda çalışır)
   useEffect(() => {
-    if (screenMode !== 'playing') return;
+    if (screenMode !== 'playing' || validation.isSolved) return;
     const id = window.setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [screenMode]);
-
-  const validation = useMemo(() => validateGrid(grid, puzzle.clues), [grid, puzzle.clues]);
+  }, [screenMode, validation.isSolved]);
 
   const heightCounts = useMemo(() => {
     const counts = new Array<number>(puzzle.size + 1).fill(0);
@@ -403,7 +419,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [screenMode, validation.isSolved, puzzle, grid, notes, elapsedSeconds, moves, hintsUsed, undoStack, redoStack]);
 
-  const loadPuzzleIntoBoard = useCallback((nextPuzzle: PuzzleDefinition) => {
+  const loadPuzzleIntoBoard = useCallback((nextPuzzle: PuzzleDefinition, options?: { isDaily?: boolean }) => {
     setPuzzle(nextPuzzle);
     setGrid(createEmptyGrid(nextPuzzle.size));
     setNotes(createEmptyGrid(nextPuzzle.size));
@@ -423,6 +439,8 @@ export default function App() {
     setHoveredClueInfo(null);
     setLastPlacedCell(null);
     setShowVictoryModal(false);
+    setSolutionRevealed(false);
+    setIsDailySession(Boolean(options?.isDaily));
     setScreenMode('playing');
     setProgress((prev) => markSeenSignature(prev, nextPuzzle.signature));
   }, []);
@@ -447,6 +465,7 @@ export default function App() {
     setCheckedErrors(new Set());
     setStatusMessage('Kaldığınız oyundan devam ediliyor.');
     setShowVictoryModal(false);
+    setSolutionRevealed(false);
     setScreenMode('playing');
   }, [progress.activeSession, loadPuzzleIntoBoard]);
 
@@ -595,7 +614,9 @@ export default function App() {
           setScreenMode('gameover');
           setShowVictoryModal(true);
           setProgress((prev) =>
-            recordPuzzleCompletion(prev, puzzle, elapsedSeconds, moves + 1, hintsUsed)
+            recordPuzzleCompletion(prev, puzzle, elapsedSeconds, moves + 1, hintsUsed, {
+              isDaily: isDailySession,
+            })
           );
         } else if (nextValResult.conflicts.duplicateCells.has(cellKey(r, c))) {
           triggerHaptic('invalid');
@@ -675,7 +696,9 @@ export default function App() {
         setScreenMode('gameover');
         setShowVictoryModal(true);
         setProgress((prev) =>
-          recordPuzzleCompletion(prev, puzzle, elapsedSeconds, moves + 1, hintsUsed)
+          recordPuzzleCompletion(prev, puzzle, elapsedSeconds, moves + 1, hintsUsed, {
+            isDaily: isDailySession,
+          })
         );
       } else if (nextValResult.conflicts.duplicateCells.has(cellKey(toR, toC))) {
         triggerHaptic('invalid');
@@ -691,7 +714,7 @@ export default function App() {
         });
       }
     },
-    [screenMode, validation.isSolved, grid, notes, puzzle, elapsedSeconds, moves, hintsUsed, prefs]
+    [screenMode, validation.isSolved, grid, notes, puzzle, elapsedSeconds, moves, hintsUsed, prefs, isDailySession]
   );
 
   const startDragFromRack = useCallback(
@@ -965,13 +988,18 @@ export default function App() {
 
   const handleCheckErrors = useCallback(() => {
     const errors = new Set<string>();
-    for (let r = 0; r < puzzle.size; r++) {
-      for (let c = 0; c < puzzle.size; c++) {
-        if (grid[r][c] !== 0 && grid[r][c] !== puzzle.solution[r][c]) {
-          errors.add(cellKey(r, c));
+    const branchCheck = solveSkyscrapers(puzzle.clues, puzzle.size, 1, grid);
+
+    if (branchCheck.solutions.length === 0) {
+      for (let r = 0; r < puzzle.size; r++) {
+        for (let c = 0; c < puzzle.size; c++) {
+          if (grid[r][c] !== 0 && grid[r][c] !== puzzle.solution[r][c]) {
+            errors.add(cellKey(r, c));
+          }
         }
       }
     }
+
     setCheckedErrors(errors);
     if (errors.size > 0) {
       triggerHaptic('invalid');
@@ -1013,6 +1041,7 @@ export default function App() {
     setActiveHint(null);
     setActiveHeight(null);
     setHintTierNext(1);
+    setSolutionRevealed(false);
     setStatusMessage('Tahta temizlendi.');
     triggerHaptic('slider');
     audioEngine.playTap(prefs.soundProfile);
@@ -1024,6 +1053,8 @@ export default function App() {
     setNotes(createEmptyGrid(puzzle.size));
     setCheckedErrors(new Set());
     setActiveHint(null);
+    setActiveHeight(null);
+    setSolutionRevealed(true);
     setStatusMessage('Doğru çözüm gösterildi. Yeni bir bulmaca deneyebilirsiniz.');
     setScreenMode('playing');
     triggerHaptic('slider');
@@ -1070,7 +1101,10 @@ export default function App() {
         else if (showTutorial) setShowTutorial(false);
         else if (showCatalog) setShowCatalog(false);
         else if (showSettings) setShowSettings(false);
-        else if (activeHeight !== null) setActiveHeight(null);
+        else if (showVictoryModal) {
+          setShowVictoryModal(false);
+          setScreenMode('playing');
+        } else if (activeHeight !== null) setActiveHeight(null);
         else if (screenMode === 'playing') setScreenMode('paused');
         else if (screenMode === 'paused') setScreenMode('playing');
         return;
@@ -1157,6 +1191,8 @@ export default function App() {
     showSettings,
     showInfoPopover,
     confirmReveal,
+    showVictoryModal,
+    activeHeight,
     progress.activeSession,
     prefs.soundMuted,
     selectedCell,
@@ -1206,9 +1242,19 @@ export default function App() {
       };
     }
     if (validation.conflicts.clueViolations.length > 0) {
+      const first = validation.conflicts.clueViolations[0];
+      const dirLabel = CLUE_DIR_LABELS[first.direction];
+      const extra =
+        validation.conflicts.clueViolations.length > 1
+          ? ` (+${validation.conflicts.clueViolations.length - 1} ipucu daha)`
+          : '';
+      const text =
+        first.actual !== null
+          ? `${dirLabel} ${first.index + 1}. ipucu (${first.expected}) ile çelişiyor: ${first.actual} bina görünüyor.${extra}`
+          : `${dirLabel} ${first.index + 1}. ipucu (${first.expected}) bu dizilimle sağlanamıyor.${extra}`;
       return {
         kind: 'warn' as const,
-        text: `${validation.conflicts.clueViolations.length} kenar ipucu mevcut dizilimle çelişiyor.`,
+        text,
       };
     }
     if (activeHint) {
@@ -1258,10 +1304,14 @@ export default function App() {
   const handleQuickPlay = useCallback(
     (size: BoardSize, difficulty: DifficultyId) => {
       const list = getCatalogByFilter(size, difficulty);
-      if (list.length > 0) loadPuzzleIntoBoard(list[0]);
-      else handleGenerateNew(size, difficulty);
+      if (list.length > 0) {
+        const nextUnsolved = list.find((p) => !progress.records[p.id]?.completed) ?? list[0];
+        loadPuzzleIntoBoard(nextUnsolved);
+      } else {
+        handleGenerateNew(size, difficulty);
+      }
     },
-    [loadPuzzleIntoBoard, handleGenerateNew]
+    [progress.records, loadPuzzleIntoBoard, handleGenerateNew]
   );
 
   const handlePlayDaily = useCallback(() => {
@@ -1273,8 +1323,14 @@ export default function App() {
     const diff = diffs[Math.floor(dayKey / 3) % diffs.length];
     const tier = getCatalogByFilter(size, diff);
     const pick = tier[dayKey % tier.length] ?? getDefaultPuzzle();
-    loadPuzzleIntoBoard(pick);
+    loadPuzzleIntoBoard(pick, { isDaily: true });
   }, [loadPuzzleIntoBoard]);
+
+  const dailyCompletedToday = progress.dailyCompletedDates.includes(getLocalDateKey());
+  const dailyStreak = useMemo(
+    () => computeDailyStreak(progress.dailyCompletedDates),
+    [progress.dailyCompletedDates]
+  );
 
   if (screenMode === 'title') {
     return (
@@ -1315,54 +1371,59 @@ export default function App() {
             audioEngine.playTap(prefs.soundProfile, true);
             handleUpdatePrefs({ buildingStyle: sid });
           }}
+          dailyCompletedToday={dailyCompletedToday}
+          dailyStreak={dailyStreak}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
         />
-        {showTutorial && (
-          <TutorialModal
-            theme={theme}
-            paletteId={prefs.materialPalette}
-            onClose={() => setShowTutorial(false)}
-            onStartPlaying={() => {
-              setShowTutorial(false);
-              handleUpdatePrefs({ tutorialSeen: true });
-              handleStartFresh();
-            }}
-          />
-        )}
-        {showCatalog && (
-          <PuzzleCatalogModal
-            theme={theme}
-            currentPuzzle={puzzle}
-            records={progress.records}
-            customPuzzles={progress.customPuzzles}
-            onSelectPuzzle={loadPuzzleIntoBoard}
-            onGenerateNew={handleGenerateNew}
-            onAddCustomPuzzle={(p) => setProgress((prev) => addCustomPuzzle(prev, p))}
-            onClose={() => setShowCatalog(false)}
-          />
-        )}
-        {showSettings && (
-          <SettingsDrawer
-            theme={theme}
-            preferences={prefs}
-            onUpdatePrefs={handleUpdatePrefs}
-            onSelectPaletteWithHarmony={handleSelectPaletteWithHarmony}
-            onPreviewSound={(profile: SoundProfileId) =>
-              audioEngine.playPlace({
-                profile,
-                theme: prefs.studioTheme,
-                palette: prefs.materialPalette,
-                weight: 'medium',
-              })
-            }
-            onResetProgress={() => {
-              setProgress((prev) => resetPlayerProgress(prev, true));
-              setStatusMessage('İlerleme sıfırlandı; tema ve ses ayarları korundu.');
-            }}
-            onClose={() => setShowSettings(false)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {showTutorial && (
+            <TutorialModal
+              theme={theme}
+              paletteId={prefs.materialPalette}
+              buildingStyle={prefs.buildingStyle}
+              onClose={() => setShowTutorial(false)}
+              onStartPlaying={() => {
+                setShowTutorial(false);
+                handleUpdatePrefs({ tutorialSeen: true });
+                handleStartFresh();
+              }}
+            />
+          )}
+          {showCatalog && (
+            <PuzzleCatalogModal
+              theme={theme}
+              currentPuzzle={puzzle}
+              records={progress.records}
+              customPuzzles={progress.customPuzzles}
+              onSelectPuzzle={loadPuzzleIntoBoard}
+              onGenerateNew={handleGenerateNew}
+              onAddCustomPuzzle={(p) => setProgress((prev) => addCustomPuzzle(prev, p))}
+              onClose={() => setShowCatalog(false)}
+            />
+          )}
+          {showSettings && (
+            <SettingsDrawer
+              theme={theme}
+              preferences={prefs}
+              onUpdatePrefs={handleUpdatePrefs}
+              onSelectPaletteWithHarmony={handleSelectPaletteWithHarmony}
+              onPreviewSound={(profile: SoundProfileId) =>
+                audioEngine.playPlace({
+                  profile,
+                  theme: prefs.studioTheme,
+                  palette: prefs.materialPalette,
+                  weight: 'medium',
+                })
+              }
+              onResetProgress={() => {
+                setProgress((prev) => resetPlayerProgress(prev, true));
+                setStatusMessage('İlerleme sıfırlandı; tema ve ses ayarları korundu.');
+              }}
+              onClose={() => setShowSettings(false)}
+            />
+          )}
+        </Suspense>
       </>
     );
   }
@@ -1382,6 +1443,105 @@ export default function App() {
       return <Lightbulb className="w-4 h-4 shrink-0" style={{ color: theme.semantic.hintText }} />;
     }
     return <Info className="w-4 h-4 shrink-0" style={{ color: theme.studioTextMuted }} />;
+  };
+
+  const renderSolvedActions = (variant: 'dock' | 'portrait') => {
+    const hasNext = Boolean(nextCatalogPuzzle);
+    const primaryBtnClass =
+      variant === 'portrait'
+        ? 'flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-sm font-semibold transition-transform active:scale-95 cursor-pointer'
+        : 'flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-transform active:scale-95 cursor-pointer';
+    const secondaryBtnClass =
+      variant === 'portrait'
+        ? 'flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-transform active:scale-95 cursor-pointer'
+        : 'flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-transform active:scale-95 cursor-pointer';
+    const secondaryStyle = {
+      backgroundColor: theme.panelSurface,
+      border: `1px solid ${theme.panelBorder}`,
+      color: theme.studioTextPrimary,
+    };
+
+    const primaryAction = hasNext ? (
+      <button
+        type="button"
+        onClick={() => nextCatalogPuzzle && loadPuzzleIntoBoard(nextCatalogPuzzle)}
+        className={primaryBtnClass}
+        style={{
+          backgroundColor: theme.semantic.primary,
+          color: theme.semantic.primaryText,
+        }}
+      >
+        <span>Sonraki Bulmaca</span>
+        <ArrowRight className="w-4 h-4 shrink-0" />
+      </button>
+    ) : (
+      <button
+        type="button"
+        onClick={() => handleGenerateNew(puzzle.size, puzzle.difficulty)}
+        className={primaryBtnClass}
+        style={{
+          backgroundColor: theme.semantic.primary,
+          color: theme.semantic.primaryText,
+        }}
+      >
+        <Shuffle className="w-4 h-4 shrink-0" />
+        <span>Yeni Bulmaca Üret</span>
+      </button>
+    );
+
+    const secondaryActions = (
+      <>
+        {hasNext && (
+          <button
+            type="button"
+            onClick={() => handleGenerateNew(puzzle.size, puzzle.difficulty)}
+            className={secondaryBtnClass}
+            style={secondaryStyle}
+          >
+            <Shuffle className="w-3.5 h-3.5 shrink-0" />
+            <span>Yeni Bulmaca</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => loadPuzzleIntoBoard(puzzle)}
+          className={secondaryBtnClass}
+          style={secondaryStyle}
+        >
+          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+          <span>Tekrar Oyna</span>
+        </button>
+        {!solutionRevealed && (
+          <button
+            type="button"
+            onClick={() => setShowVictoryModal(true)}
+            className={secondaryBtnClass}
+            style={secondaryStyle}
+          >
+            <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: theme.swatchAccent }} />
+            <span>Özeti Aç</span>
+          </button>
+        )}
+      </>
+    );
+
+    if (variant === 'portrait') {
+      return (
+        <div className="flex flex-col gap-2">
+          {primaryAction}
+          <div className="flex flex-wrap items-center justify-center gap-2 [&>button]:flex-1 [&>button]:min-w-[105px]">
+            {secondaryActions}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+        {primaryAction}
+        {secondaryActions}
+      </div>
+    );
   };
 
   return (
@@ -1758,41 +1918,55 @@ export default function App() {
 
             {/* Alt birleşik kontrol çubuğu + ince durum satırı */}
             <div className="flex flex-col items-center gap-1.5 max-w-full">
-              <div
-                className="flex items-center justify-center gap-2.5 px-2.5 py-1.5 rounded-2xl"
-                style={{
-                  backgroundColor: theme.panelBg,
-                  border: `1px solid ${theme.panelBorder}`,
-                  boxShadow: panelShadow,
-                }}
-              >
-                <ModeSwitch
-                  theme={theme}
-                  toolMode={toolMode}
-                  compact
-                  inline
-                  onChangeMode={handleChangeToolMode}
-                />
-                <span
-                  aria-hidden="true"
-                  className="h-5 w-px shrink-0 opacity-60"
-                  style={{ backgroundColor: theme.panelBorder }}
-                />
-                <ActionBar
-                  theme={theme}
-                  canUndo={undoStack.length > 0}
-                  canRedo={redoStack.length > 0}
-                  layout="dock"
-                  hintTierNext={hintTierNext}
-                  onUndo={handleUndo}
-                  onRedo={handleRedo}
-                  onErase={handleErase}
-                  onCheck={handleCheckErrors}
-                  onHint={handleHint}
-                  onReset={handleResetBoard}
-                  onRevealSolution={() => setConfirmReveal(true)}
-                />
-              </div>
+              {validation.isSolved ? (
+                <div
+                  aria-label="Tamamlanan bulmaca eylemleri"
+                  className="flex items-center justify-center px-3 py-1.5 rounded-2xl"
+                  style={{
+                    backgroundColor: theme.panelBg,
+                    border: `1px solid ${theme.panelBorder}`,
+                    boxShadow: panelShadow,
+                  }}
+                >
+                  {renderSolvedActions('dock')}
+                </div>
+              ) : (
+                <div
+                  className="flex items-center justify-center gap-2.5 px-2.5 py-1.5 rounded-2xl"
+                  style={{
+                    backgroundColor: theme.panelBg,
+                    border: `1px solid ${theme.panelBorder}`,
+                    boxShadow: panelShadow,
+                  }}
+                >
+                  <ModeSwitch
+                    theme={theme}
+                    toolMode={toolMode}
+                    compact
+                    inline
+                    onChangeMode={handleChangeToolMode}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="h-5 w-px shrink-0 opacity-60"
+                    style={{ backgroundColor: theme.panelBorder }}
+                  />
+                  <ActionBar
+                    theme={theme}
+                    canUndo={undoStack.length > 0}
+                    canRedo={redoStack.length > 0}
+                    layout="dock"
+                    hintTierNext={hintTierNext}
+                    onUndo={handleUndo}
+                    onRedo={handleRedo}
+                    onErase={handleErase}
+                    onCheck={handleCheckErrors}
+                    onHint={handleHint}
+                    onReset={handleResetBoard}
+                    onRevealSolution={() => setConfirmReveal(true)}
+                  />
+                </div>
+              )}
 
               <div
                 className="flex items-center gap-2 px-3.5 py-1 rounded-xl max-w-2xl text-[11.5px] font-medium"
@@ -1835,14 +2009,67 @@ export default function App() {
       })()}
 
       {/* === MOD 2: YATAY TELEFON / TABLET (2 SÜTUN L-KOKPİT) === */}
-      {layout.mode === 'landscape' && (
+      {layout.mode === 'landscape' && (() => {
+        const useTwoColsLandscape = layout.isShortPhone;
+        const landscapeAsideW = useTwoColsLandscape ? '118px' : '98px';
+        const showLandscapeStatusCard =
+          !showInfoPopover &&
+          (liveStatus.kind === 'warn' ||
+            liveStatus.kind === 'hint' ||
+            liveStatus.kind === 'success' ||
+            Boolean(statusMessage));
+
+        const statusCardBg =
+          liveStatus.kind === 'warn'
+            ? theme.semantic.warnBg
+            : liveStatus.kind === 'success'
+            ? theme.semantic.successBg
+            : liveStatus.kind === 'hint'
+            ? theme.semantic.hintBg
+            : theme.panelSurface;
+        const statusCardText =
+          liveStatus.kind === 'warn'
+            ? theme.semantic.warnText
+            : liveStatus.kind === 'success'
+            ? theme.semantic.successText
+            : liveStatus.kind === 'hint'
+            ? theme.semantic.hintText
+            : theme.studioTextPrimary;
+        const statusCardBorder =
+          liveStatus.kind === 'warn'
+            ? theme.semantic.warnBorder
+            : liveStatus.kind === 'success'
+            ? theme.semantic.successBorder
+            : liveStatus.kind === 'hint'
+            ? theme.semantic.hintBorder
+            : theme.panelBorder;
+
+        return (
         <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-2 py-1">
-          <div className="flex items-center justify-center gap-2 max-w-full min-h-0">
+          {showLandscapeStatusCard && (
+            <div
+              role="status"
+              className="pointer-events-none fixed right-2 top-[50px] z-30 hidden sm:flex md:hidden items-start gap-1.5 max-w-[180px] px-2.5 py-1.5 rounded-xl text-[10.5px] leading-snug font-medium"
+              style={{
+                backgroundColor: statusCardBg,
+                color: statusCardText,
+                border: `1px solid ${statusCardBorder}`,
+                boxShadow: '0 10px 26px -8px rgba(0,0,0,0.28)',
+              }}
+            >
+              {renderStatusPillIcon()}
+              <span className="line-clamp-3">
+                {activeHint ? `${activeHint.title}: ${activeHint.message}` : liveStatus.text}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-center gap-2.5 max-w-full min-h-0">
             <aside
               aria-label="Gökdelenler paneli"
               className="shrink-0 p-1.5 rounded-2xl overflow-y-auto max-h-full studio-scroll space-y-1.5"
               style={{
-                width: layout.isShortPhone ? '82px' : '98px',
+                width: landscapeAsideW,
                 backgroundColor: theme.panelBg,
                 border: `1px solid ${theme.panelBorder}`,
               }}
@@ -1860,8 +2087,8 @@ export default function App() {
               </div>
               <HeightRack
                 size={puzzle.size}
-                columns={1}
-                slimStack
+                columns={useTwoColsLandscape ? 2 : 1}
+                slimStack={!useTwoColsLandscape}
                 theme={theme}
                 paletteId={prefs.materialPalette}
                 buildingStyle={prefs.buildingStyle}
@@ -1910,65 +2137,128 @@ export default function App() {
                 dragPreviewHeight={dragState?.active ? dragState.height : null}
               />
             </section>
+
+            <aside
+              role="status"
+              aria-label="Durum ve ipucu bilgisi"
+              className="hidden md:flex shrink-0 flex-col gap-1.5 w-[184px] p-2.5 rounded-2xl text-[11px] leading-snug font-medium transition-colors duration-150"
+              style={{
+                backgroundColor: showLandscapeStatusCard ? statusCardBg : theme.panelBg,
+                color: showLandscapeStatusCard ? statusCardText : theme.studioTextMuted,
+                border: `1px solid ${showLandscapeStatusCard ? statusCardBorder : theme.panelBorder}`,
+                boxShadow: showLandscapeStatusCard
+                  ? '0 10px 24px -10px rgba(0,0,0,0.24)'
+                  : panelShadow,
+              }}
+            >
+              <div
+                className="flex items-center justify-between gap-1.5 font-semibold"
+                style={{
+                  color: showLandscapeStatusCard ? statusCardText : theme.studioTextPrimary,
+                }}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {renderStatusPillIcon()}
+                  <span className="truncate">
+                    {hoveredClueInfo
+                      ? 'Görüş Bakışı'
+                      : liveStatus.kind === 'warn'
+                      ? 'Dikkat'
+                      : activeHint
+                      ? activeHint.title
+                      : liveStatus.kind === 'success'
+                      ? 'Harika'
+                      : 'Durum'}
+                  </span>
+                </div>
+                <span className="font-mono-num text-[10px] opacity-80 shrink-0">
+                  {formatTime(puzzle.parSeconds)}
+                </span>
+              </div>
+              <p className="leading-relaxed">
+                {liveStatus.kind === 'warn'
+                  ? liveStatus.text
+                  : activeHint
+                  ? activeHint.message
+                  : liveStatus.text}
+              </p>
+            </aside>
           </div>
-          <div
-            className="flex items-center justify-center gap-2 px-2 py-1 rounded-2xl max-w-full overflow-x-auto"
-            style={{
-              backgroundColor: theme.panelBg,
-              border: `1px solid ${theme.panelBorder}`,
-            }}
-          >
-            <ModeSwitch
-              theme={theme}
-              toolMode={toolMode}
-              compact
-              inline
-              iconOnly={layout.isShortPhone}
-              onChangeMode={handleChangeToolMode}
-            />
-            <span
-              aria-hidden="true"
-              className="h-5 w-px shrink-0 opacity-60"
-              style={{ backgroundColor: theme.panelBorder }}
-            />
-            <ActionBar
-              theme={theme}
-              canUndo={undoStack.length > 0}
-              canRedo={redoStack.length > 0}
-              layout="dock"
-              hintTierNext={hintTierNext}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onErase={handleErase}
-              onCheck={handleCheckErrors}
-              onHint={handleHint}
-              onReset={handleResetBoard}
-              onRevealSolution={() => setConfirmReveal(true)}
-            />
-          </div>
+          {validation.isSolved ? (
+            <div
+              aria-label="Tamamlanan bulmaca eylemleri"
+              className="flex items-center justify-center px-2.5 py-1.5 rounded-2xl max-w-full"
+              style={{
+                backgroundColor: theme.panelBg,
+                border: `1px solid ${theme.panelBorder}`,
+                boxShadow: panelShadow,
+              }}
+            >
+              {renderSolvedActions('dock')}
+            </div>
+          ) : (
+            <div
+              className="flex items-center justify-center gap-2 px-2 py-1 rounded-2xl max-w-full overflow-x-auto"
+              style={{
+                backgroundColor: theme.panelBg,
+                border: `1px solid ${theme.panelBorder}`,
+              }}
+            >
+              <ModeSwitch
+                theme={theme}
+                toolMode={toolMode}
+                compact
+                inline
+                iconOnly={layout.isShortPhone}
+                onChangeMode={handleChangeToolMode}
+              />
+              <span
+                aria-hidden="true"
+                className="h-5 w-px shrink-0 opacity-60"
+                style={{ backgroundColor: theme.panelBorder }}
+              />
+              <ActionBar
+                theme={theme}
+                canUndo={undoStack.length > 0}
+                canRedo={redoStack.length > 0}
+                layout="dock"
+                hintTierNext={hintTierNext}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onErase={handleErase}
+                onCheck={handleCheckErrors}
+                onHint={handleHint}
+                onReset={handleResetBoard}
+                onRevealSolution={() => setConfirmReveal(true)}
+              />
+            </div>
+          )}
         </main>
-      )}
+        );
+      })()}
 
       {/* === MOD 3: DİKEY TELEFON / TABLET (4 KATMANLI AKIŞ) === */}
       {layout.mode === 'portrait' && (
         <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-3.5 px-3 py-2 sm:py-3 overflow-x-hidden overflow-y-auto">
           {/* Tahtanın HEMEN üstünde ince aksiyon şeridi */}
-          <div className="w-full max-w-lg shrink-0">
-            <ActionBar
-              theme={theme}
-              canUndo={undoStack.length > 0}
-              canRedo={redoStack.length > 0}
-              layout="strip"
-              hintTierNext={hintTierNext}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onErase={handleErase}
-              onCheck={handleCheckErrors}
-              onHint={handleHint}
-              onReset={handleResetBoard}
-              onRevealSolution={() => setConfirmReveal(true)}
-            />
-          </div>
+          {!validation.isSolved && (
+            <div className="w-full max-w-lg shrink-0">
+              <ActionBar
+                theme={theme}
+                canUndo={undoStack.length > 0}
+                canRedo={redoStack.length > 0}
+                layout="strip"
+                hintTierNext={hintTierNext}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onErase={handleErase}
+                onCheck={handleCheckErrors}
+                onHint={handleHint}
+                onReset={handleResetBoard}
+                onRevealSolution={() => setConfirmReveal(true)}
+              />
+            </div>
+          )}
 
           {/* Merkez: Tahta */}
           <div className="shrink-0 flex items-center justify-center">
@@ -2008,49 +2298,65 @@ export default function App() {
 
           {/* Alt ergonomik kontrol grubu: Mod Kapsülü + Bina Seçim Rafı + Durum */}
           <div className="w-full max-w-xl shrink-0 flex flex-col gap-2">
-            <ModeSwitch
-              theme={theme}
-              toolMode={toolMode}
-              compact={viewport.w < 420}
-              onChangeMode={handleChangeToolMode}
-            />
-            <div
-              className="w-full p-2.5 rounded-2xl space-y-1.5"
-              style={{
-                backgroundColor: theme.panelBg,
-                border: `1px solid ${theme.panelBorder}`,
-                boxShadow: panelShadow,
-              }}
-            >
-              <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-[11px] font-semibold" style={{ color: theme.studioTextMuted }}>
-                  Bina Seç (1–{puzzle.size} Kat)
-                </span>
-                <BrushLockToggle
-                  theme={theme}
-                  locked={brushLocked}
-                  compact
-                  onToggle={() => setBrushLocked((prev) => {
-                    if (prev) setActiveHeight(null);
-                    return !prev;
-                  })}
-                />
+            {validation.isSolved ? (
+              <div
+                aria-label="Tamamlanan bulmaca eylemleri"
+                className="w-full p-3 rounded-2xl"
+                style={{
+                  backgroundColor: theme.panelBg,
+                  border: `1px solid ${theme.panelBorder}`,
+                  boxShadow: panelShadow,
+                }}
+              >
+                {renderSolvedActions('portrait')}
               </div>
-              <HeightRack
-                size={puzzle.size}
-                theme={theme}
-                paletteId={prefs.materialPalette}
-                buildingStyle={prefs.buildingStyle}
-                noteMode={noteMode}
-                activeHeight={activeHeight}
-                draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
-                counts={heightCounts}
-                orientation="horizontal"
-                compact={viewport.w < 420}
-                onPickHeight={handlePickHeight}
-                onPointerDownHeight={startDragFromRack}
-              />
-            </div>
+            ) : (
+              <>
+                <ModeSwitch
+                  theme={theme}
+                  toolMode={toolMode}
+                  compact={viewport.w < 420}
+                  onChangeMode={handleChangeToolMode}
+                />
+                <div
+                  className="w-full p-2.5 rounded-2xl space-y-1.5"
+                  style={{
+                    backgroundColor: theme.panelBg,
+                    border: `1px solid ${theme.panelBorder}`,
+                    boxShadow: panelShadow,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[11px] font-semibold" style={{ color: theme.studioTextMuted }}>
+                      Bina Seç (1–{puzzle.size} Kat)
+                    </span>
+                    <BrushLockToggle
+                      theme={theme}
+                      locked={brushLocked}
+                      compact
+                      onToggle={() => setBrushLocked((prev) => {
+                        if (prev) setActiveHeight(null);
+                        return !prev;
+                      })}
+                    />
+                  </div>
+                  <HeightRack
+                    size={puzzle.size}
+                    theme={theme}
+                    paletteId={prefs.materialPalette}
+                    buildingStyle={prefs.buildingStyle}
+                    noteMode={noteMode}
+                    activeHeight={activeHeight}
+                    draggingHeight={dragState?.active && dragState.source === 'rack' ? dragState.height : null}
+                    counts={heightCounts}
+                    orientation="horizontal"
+                    compact={viewport.w < 420}
+                    onPickHeight={handlePickHeight}
+                    onPointerDownHeight={startDragFromRack}
+                  />
+                </div>
+              </>
+            )}
 
             {/* Alt canlı durum ve hedef kartı */}
             <div
@@ -2083,9 +2389,11 @@ export default function App() {
                 }`,
               }}
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                {renderStatusPillIcon()}
-                <span className="truncate">{liveStatus.text}</span>
+              <div className="flex items-start gap-1.5 min-w-0">
+                <span className="mt-0.5 shrink-0">{renderStatusPillIcon()}</span>
+                <span className="leading-snug line-clamp-2">
+                  {activeHint ? `${activeHint.title}: ${activeHint.message}` : liveStatus.text}
+                </span>
               </div>
               <span className="font-mono-num shrink-0 font-semibold">
                 Hedef {formatTime(puzzle.parSeconds)}
@@ -2096,53 +2404,56 @@ export default function App() {
       )}
 
       {/* MODALLAR VE ÇEKMECELER */}
-      {showTutorial && (
-        <TutorialModal
-          theme={theme}
-          paletteId={prefs.materialPalette}
-          onClose={() => setShowTutorial(false)}
-          onStartPlaying={() => {
-            setShowTutorial(false);
-            handleUpdatePrefs({ tutorialSeen: true });
-            loadPuzzleIntoBoard(getDefaultPuzzle());
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showTutorial && (
+          <TutorialModal
+            theme={theme}
+            paletteId={prefs.materialPalette}
+            buildingStyle={prefs.buildingStyle}
+            isPlayingContext
+            onClose={() => setShowTutorial(false)}
+            onStartPlaying={() => {
+              setShowTutorial(false);
+              handleUpdatePrefs({ tutorialSeen: true });
+            }}
+          />
+        )}
 
-      {showCatalog && (
-        <PuzzleCatalogModal
-          theme={theme}
-          currentPuzzle={puzzle}
-          records={progress.records}
-          customPuzzles={progress.customPuzzles}
-          onSelectPuzzle={loadPuzzleIntoBoard}
-          onGenerateNew={handleGenerateNew}
-          onAddCustomPuzzle={(p) => setProgress((prev) => addCustomPuzzle(prev, p))}
-          onClose={() => setShowCatalog(false)}
-        />
-      )}
+        {showCatalog && (
+          <PuzzleCatalogModal
+            theme={theme}
+            currentPuzzle={puzzle}
+            records={progress.records}
+            customPuzzles={progress.customPuzzles}
+            onSelectPuzzle={loadPuzzleIntoBoard}
+            onGenerateNew={handleGenerateNew}
+            onAddCustomPuzzle={(p) => setProgress((prev) => addCustomPuzzle(prev, p))}
+            onClose={() => setShowCatalog(false)}
+          />
+        )}
 
-      {showSettings && (
-        <SettingsDrawer
-          theme={theme}
-          preferences={prefs}
-          onUpdatePrefs={handleUpdatePrefs}
-          onSelectPaletteWithHarmony={handleSelectPaletteWithHarmony}
-          onPreviewSound={(profile: SoundProfileId) =>
-            audioEngine.playPlace({
-              profile,
-              theme: prefs.studioTheme,
-              palette: prefs.materialPalette,
-              weight: 'medium',
-            })
-          }
-          onResetProgress={() => {
-            setProgress((prev) => resetPlayerProgress(prev, true));
-            setStatusMessage('İlerleme sıfırlandı; tema ve ses ayarları korundu.');
-          }}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
+        {showSettings && (
+          <SettingsDrawer
+            theme={theme}
+            preferences={prefs}
+            onUpdatePrefs={handleUpdatePrefs}
+            onSelectPaletteWithHarmony={handleSelectPaletteWithHarmony}
+            onPreviewSound={(profile: SoundProfileId) =>
+              audioEngine.playPlace({
+                profile,
+                theme: prefs.studioTheme,
+                palette: prefs.materialPalette,
+                weight: 'medium',
+              })
+            }
+            onResetProgress={() => {
+              setProgress((prev) => resetPlayerProgress(prev, true));
+              setStatusMessage('İlerleme sıfırlandı; tema ve ses ayarları korundu.');
+            }}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
+      </Suspense>
 
       {screenMode === 'paused' && (
         <PauseModal

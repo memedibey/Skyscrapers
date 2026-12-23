@@ -65,21 +65,35 @@ function buildTier(size: BoardSize, difficulty: DifficultyId): PuzzleDefinition[
   const tierList: PuzzleDefinition[] = [];
 
   for (let i = 0; i < PUZZLES_PER_TIER; i++) {
-    const seed = makeSeed(size, dIdx, i);
+    const baseSeed = makeSeed(size, dIdx, i);
     const id = `cat-${size}x${size}-${difficulty}-${i + 1}`;
     const label = names[i % names.length];
-    const puzzle = generatePuzzle({
-      size,
-      difficulty,
-      seed,
-      excludedSignatures: usedGlobalSignatures,
-      maxAttempts: size === 6 ? 16 : 26,
-      id,
-      title: `${label} #${i + 1}`,
-    });
-    usedGlobalSignatures.add(puzzle.signature);
+
+    let chosen: PuzzleDefinition | null = null;
+    for (let subTry = 0; subTry < 16; subTry++) {
+      const candidate = generatePuzzle({
+        size,
+        difficulty,
+        seed: (baseSeed + subTry * 7919) >>> 0,
+        excludedSignatures: usedGlobalSignatures,
+        maxAttempts: size === 6 ? 32 : 30,
+        id,
+        title: `${label} #${i + 1}`,
+      });
+      const actual = classifyDifficulty(size, candidate.metrics);
+      const hasRemovedClues = candidate.metrics.clueCount < candidate.metrics.maxClues;
+      if (!chosen || (actual === difficulty && hasRemovedClues)) {
+        chosen = candidate;
+      }
+      if (actual === difficulty && hasRemovedClues) {
+        break;
+      }
+    }
+
+    const finalPuzzle = chosen!;
+    usedGlobalSignatures.add(finalPuzzle.signature);
     tierList.push({
-      ...puzzle,
+      ...finalPuzzle,
       source: 'catalog',
       title: label,
       id,
@@ -117,6 +131,32 @@ export function getDefaultPuzzle(): PuzzleDefinition {
 }
 
 export function getNextCatalogPuzzle(currentId: string): PuzzleDefinition | null {
+  const match = /^cat-(\d)x\d-([a-z]+)-(\d+)$/.exec(currentId);
+  if (match) {
+    const size = Number(match[1]) as BoardSize;
+    const diff = match[2] as DifficultyId;
+    const num = Number(match[3]);
+    if (isValidBoardSize(size) && DIFFICULTIES_BY_SIZE[size].includes(diff)) {
+      if (num < PUZZLES_PER_TIER) {
+        const tier = getCatalogByFilter(size, diff);
+        return tier[num] ?? null;
+      }
+      const sizes: BoardSize[] = [4, 5, 6];
+      const flatTiers: { size: BoardSize; diff: DifficultyId }[] = [];
+      for (const s of sizes) {
+        for (const d of DIFFICULTIES_BY_SIZE[s]) {
+          flatTiers.push({ size: s, diff: d });
+        }
+      }
+      const tIdx = flatTiers.findIndex((t) => t.size === size && t.diff === diff);
+      if (tIdx !== -1 && tIdx + 1 < flatTiers.length) {
+        const nextTier = flatTiers[tIdx + 1];
+        return getCatalogByFilter(nextTier.size, nextTier.diff)[0] ?? null;
+      }
+      return null;
+    }
+  }
+
   const all = getCatalogPuzzles();
   const idx = all.findIndex((p) => p.id === currentId);
   if (idx === -1 || idx + 1 >= all.length) return null;
